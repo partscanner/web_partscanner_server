@@ -8,10 +8,10 @@ const router = express.Router();
 const RAPIDAPI_KEY =
   process.env.RAPIDAPI_KEY ||
   "4f74e3bbbdmshcc1ba97f0bdbcacp19b0b8jsn40705ed42734";
-const RAPIDAPI_HOST =
-  process.env.RAPIDAPI_HOST || "real-time-amazon-data.p.rapidapi.com";
-const RAPIDAPI_BASE_URL =
-  process.env.RAPIDAPI_BASE_URL ||
+const AMAZON_RAPIDAPI_HOST =
+  process.env.AMAZON_RAPIDAPI_HOST || "real-time-amazon-data.p.rapidapi.com";
+const AMAZON_RAPIDAPI_BASE_URL =
+  process.env.AMAZON_RAPIDAPI_BASE_URL ||
   "https://real-time-amazon-data.p.rapidapi.com";
 
 function requireKey(res) {
@@ -26,7 +26,7 @@ function requireKey(res) {
 router.get("/health", async (_req, res) => {
   if (!requireKey(res)) return;
   try {
-    const url = `${RAPIDAPI_BASE_URL}/search?query=test&page=1&country=US`;
+    const url = `${AMAZON_RAPIDAPI_BASE_URL}/search?query=test&page=1&country=US`;
     const upstream = await fetch(url, {
       method: "GET",
       headers: {
@@ -69,7 +69,7 @@ router.get("/search", async (req, res) => {
       product_condition: String(product_condition),
     });
 
-    const url = `${RAPIDAPI_BASE_URL}/search?${params.toString()}`;
+    const url = `${AMAZON_RAPIDAPI_BASE_URL}/search?${params.toString()}`;
     console.log("[AMAZON][SEARCH] →", url);
 
     const upstream = await fetch(url, {
@@ -103,7 +103,7 @@ router.get("/details", async (req, res) => {
       asin: String(asin),
       country: String(country),
     });
-    const url = `${RAPIDAPI_BASE_URL}/product-details?${params.toString()}`;
+    const url = `${AMAZON_RAPIDAPI_BASE_URL}/product-details?${params.toString()}`;
     console.log("[AMAZON][DETAILS] →", url);
 
     const upstream = await fetch(url, {
