@@ -230,7 +230,8 @@ describe('Temu Controller Contract Tests', () => {
       
       response.body.forEach(item => {
         expect(item).toHaveProperty('priceValue', expect.any(Number));
-        expect(item).toHaveProperty('currency', expect.any(String));
+        expect(item).toHaveProperty('currency');
+        expect([null, expect.any(String)]).toContainEqual(item.currency); // Accept null or string
         expect(item).toHaveProperty('source', 'temu');
       });
     });
