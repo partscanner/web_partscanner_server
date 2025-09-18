@@ -1,0 +1,1166 @@
+/**
+ * OpenAI Manager - Strategy and orchestration for AI-powered automotive parts resolution
+ *
+ * Responsibilities:
+ * - Own strategy for Stage 1 (OEM Resolution) and Stage 2 (Listings Vetting)
+ * - Manage prompt selection, response schemas, and guardrails
+ * - Handle post-processing, caching policy, and fallback logic
+ * - Control feature flags, telemetry, and quality gates
+ * - VIN-aware processing with privacy-first design (hash-based)
+ *
+ * Architecture: Manager (domain intelligence & policy)
+ * Dependencies: OpenAIService (transport), prompts/*, schemas/*, utils/*
+ * Used by: Controllers (never build prompts directly)
+ *
+ * Environment Variables:
+ * - OPENAI_ENABLED (default: true) - Master switch for AI features
+ * - OPENAI_VETTING_ENABLED (default: true) - Stage 2 vetting control
+ * - OPENAI_VIN_ENABLED (default: true) - VIN-enhanced processing
+ * - OPENAI_MODE (live|mock|recorded) - Execution mode
+ * - OPENAI_USE_WEB_SEARCH (default: true) - Web search capability
+ *
+ * @module managers/OpenAIManager
+ */
+
+const crypto = require('crypto');
+const { logger } = require('../utils/logger');
+const OpenAIService = require('../integrations/OpenAIService');
+const { OEM_AI_SCHEMA } = require('../schemas/oem.ai.schema');
+const { VETTING_AI_SCHEMA } = require('../schemas/vetting.ai.schema');
+const { safeParseAiJson, validateAgainstSchema } = require('../utils/aiJson');
+const { hasHebrew, normalizeHebrew } = require('../utils/hebrew');
+const { getCache, makeCacheKey } = require('../utils/cache');
+const { buildSystem: buildOemSystem, buildUser: buildOemUser } = require('../prompts/oemPrompt');
+const { buildSystem: buildVettingSystem, buildUser: buildVettingUser } = require('../prompts/resultVettingPrompt');
+const { AppError } = require('../errors/AppError');
+
+// Environment configuration
+const OPENAI_ENABLED = process.env.OPENAI_ENABLED !== 'false'; // Default true
+const OPENAI_VETTING_ENABLED = process.env.OPENAI_VETTING_ENABLED !== 'false'; // Default true  
+const OPENAI_MODE = process.env.OPENAI_MODE || 'mock'; // mock | live | recorded
+const OPENAI_USE_WEB_SEARCH = process.env.OPENAI_USE_WEB_SEARCH !== 'false'; // Default true
+
+// Initialize caches for OEM resolution and listings vetting
+const oemCache = getCache({ defaultTtl: 10 * 60 * 1000, maxSize: 1000 });
+const vettingCache = getCache({ defaultTtl: 3 * 60 * 1000, maxSize: 500 }); // 3 minute TTL
+
+// OEM part number validation regex
+const OEM_REGEX = /^[A-Za-z0-9\s\-]{5,}$/;
+
+// Patterns to exclude (not genuine OEM numbers)
+const EXCLUDE_PATTERNS = [
+  /^[Bb]\d{2}[A-Z0-9]+/, // ASIN format (B + 2 digits + alphanumeric)
+  /^\d{12,14}$/, // EAN/UPC codes (12-14 digits)
+  /^[A-Z]{2}\d+$/, // Common SKU patterns
+  /^\d{3}-?\d{3}-?\d{4}$/, // Phone number patterns
+  /^\d+\.\d+$/, // Price patterns
+  /^[A-Z]+\d+[A-Z]+\d+$/, // Generic part codes (not OEM specific)
+  /^SKU-/, // SKU prefix patterns
+  /^UPC-/, // UPC prefix patterns
+  /^[A-Z]{3,}-[A-Z]{3,}-\d{3,}$/ // Generic part code patterns like SKU-XYZ-789
+];
+
+/**
+ * Validate OEM part number format and exclude non-genuine patterns
+ * @param {string} partNumber - Part number to validate
+ * @returns {boolean} Whether the part number is a valid OEM format
+ */
+function isValidOemPartNumber(partNumber) {
+  if (!partNumber || typeof partNumber !== 'string') {
+    return false;
+  }
+  
+  const trimmed = partNumber.trim();
+  
+  // Must match basic OEM format
+  if (!OEM_REGEX.test(trimmed)) {
+    return false;
+  }
+  
+  // Must not match excluded patterns
+  return !EXCLUDE_PATTERNS.some(pattern => pattern.test(trimmed));
+}
+
+/**
+ * Calculate confidence bucket for telemetry
+ * @param {number} confidence - Confidence score 0.00-1.00
+ * @returns {string} Confidence bucket label
+ */
+function getConfidenceBucket(confidence) {
+  if (confidence >= 0.90) return 'high';
+  if (confidence >= 0.60) return 'medium'; 
+  if (confidence >= 0.30) return 'low';
+  return 'none';
+}
+
+// Toy/replica penalty patterns for vetting
+const TOY_REPLICA_PATTERNS = [
+  /\b(toy|toys)\b/i,
+  /\b(model|models)\b/i, 
+  /\b(replica|replicas)\b/i,
+  /\b(decoration|decorative)\b/i,
+  /\b(keychain|keychains)\b/i,
+  /\bRC\b/i, // Remote control
+  /\bLEGO\b/i,
+  /דגם/i, // Hebrew for "model"
+  /模型/i // Chinese for "model"
+];
+
+/**
+ * Check if item contains toy/replica penalty keywords
+ * @param {string} text - Text to check (title/description)
+ * @returns {boolean} Whether text contains penalty patterns
+ */
+function hasToyReplicaKeywords(text) {
+  if (!text || typeof text !== 'string') {
+    return false;
+  }
+  
+  return TOY_REPLICA_PATTERNS.some(pattern => pattern.test(text));
+}
+
+/**
+ * Calculate vetting confidence bucket for telemetry
+ * @param {number} confidence - Confidence score 0.00-1.00
+ * @returns {string} Vetting confidence bucket
+ */
+function getVettingConfidenceBucket(confidence) {
+  if (confidence >= 0.90) return 'very_high';
+  if (confidence >= 0.70) return 'high'; 
+  if (confidence >= 0.40) return 'medium';
+  if (confidence >= 0.10) return 'low';
+  return 'very_low';
+}
+
+/**
+ * Compute VIN hash for privacy-compliant processing
+ * @param {string} vin - Raw VIN (never stored or logged)
+ * @returns {string|null} SHA256 hash truncated to 16 chars, or null if no VIN
+ */
+function computeVinHash(vin) {
+  if (!vin || typeof vin !== 'string') {
+    return null;
+  }
+  
+  const normalized = vin.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (normalized.length < 9) {
+    return null; // Invalid VIN length
+  }
+  
+  return crypto
+    .createHash('sha256')
+    .update(`vin-salt-${normalized}`)
+    .digest('hex')
+    .substring(0, 16); // 16 chars for cache keys
+}
+
+/**
+ * Stage 1: OEM Resolution with comprehensive production logic
+ * Resolves vehicle + user query to single best OEM part number and clean search phrase
+ * 
+ * @param {Object} payload - OEM resolution input
+ * @param {Object} payload.vehicle - Vehicle context (make, model, year, engine?, vin?)
+ * @param {string} payload.userQuery - Raw user search query
+ * @param {string} [payload.locale] - Optional locale hint (e.g., 'he-IL')
+ * @param {string} [payload.correlationId] - Optional correlation ID for tracing
+ * @returns {Promise<Object>} Stage 1 DTO
+ * @returns {string|null} returns.partNumber - Resolved OEM part number or null
+ * @returns {string} returns.cleanSearch - Normalized marketplace search phrase
+ * @returns {string} returns.translated - Hebrew + English translation or empty string
+ * @returns {number} returns.confidence - Confidence score 0.00-1.00
+ */
+async function resolveOEM(payload) {
+  const startTime = Date.now();
+  const { vehicle, userQuery, locale, correlationId } = payload;
+  
+  // Normalize inputs
+  const normalizedQuery = String(userQuery || '').trim();
+  if (!normalizedQuery) {
+    throw new AppError('VALIDATION_ERROR', 400, 'userQuery is required and cannot be empty');
+  }
+  
+  // Compute VIN hash for privacy-compliant processing (never log raw VIN)
+  const vinHash = computeVinHash(vehicle?.vin);
+  const hasVin = Boolean(vinHash);
+  
+  // Read current environment configuration
+  const currentEnabled = process.env.OPENAI_ENABLED !== 'false';
+  const currentMode = process.env.OPENAI_MODE || 'mock';
+  const useWebSearch = process.env.OPENAI_USE_WEB_SEARCH === 'true';
+  const model = process.env.OPENAI_MODEL || 'gpt-5';
+  const promptVersion = process.env.OPENAI_PROMPT_VERSION || 'oem-v1.0';
+  const schemaVersion = process.env.OPENAI_SCHEMA_VERSION || 'v1.0';
+  const maxTokens = Number(process.env.OPENAI_MAX_OUTPUT_TOKENS || 700);
+  
+  logger.debug({ 
+    hasVin,
+    vinHash: vinHash || 'none',
+    locale,
+    userQueryLength: normalizedQuery.length,
+    correlationId,
+    mode: currentMode,
+    enabled: currentEnabled,
+    useWebSearch,
+    promptVersion
+  }, 'openai-manager:resolve-oem:start');
+
+  // Handle disabled mode
+  if (!currentEnabled) {
+    logger.info({ 
+      mode: 'disabled',
+      correlationId 
+    }, 'openai-manager:resolve-oem:fallback');
+    
+    const fallbackSearch = `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'} OEM genuine`
+      .replace(/\s+/g, ' ').trim();
+    
+    // Log telemetry for disabled mode
+    logger.info({
+      oem_detection_attempted: true,
+      oem_detected: false,
+      confidence: 0.00,
+      confidence_bucket: 'none',
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: Date.now() - startTime,
+      correlationId
+    }, 'openai-manager:resolve-oem:telemetry');
+    
+    return {
+      partNumber: null,
+      cleanSearch: fallbackSearch,
+      translated: '',
+      confidence: 0.00
+    };
+  }
+
+  try {
+    // Generate cache key
+    const cacheKey = makeCacheKey({
+      vehicle,
+      vinHash,
+      userQuery: normalizedQuery,
+      promptVer: promptVersion,
+      schemaVer: schemaVersion
+    });
+    
+    // Check cache first
+    const cached = await oemCache.get(cacheKey);
+    if (cached) {
+      logger.debug({ cacheKey, correlationId }, 'openai-manager:resolve-oem:cache-hit');
+      
+      // Log telemetry for cache hit
+      logger.info({
+        oem_detection_attempted: true,
+        oem_detected: Boolean(cached.partNumber),
+        confidence: cached.confidence,
+        confidence_bucket: getConfidenceBucket(cached.confidence),
+        with_vin: hasVin,
+        cache_hit: true,
+        latency_ms: Date.now() - startTime,
+        correlationId
+      }, 'openai-manager:resolve-oem:telemetry');
+      
+      return cached;
+    }
+
+    // Detect Hebrew text
+    const hebrewDetected = hasHebrew(normalizedQuery);
+    
+    // Build prompts
+    const systemPrompt = buildOemSystem({ 
+      useWebSearch,
+      promptVersion
+    });
+    
+    const userPrompt = buildOemUser({
+      vehicle,
+      userQuery: normalizeHebrew(normalizedQuery),
+      hasVin,
+      hasHebrew: hebrewDetected
+    });
+
+    // Prepare headers with correlation ID
+    const headers = correlationId ? { 'x-correlation-id': correlationId } : {};
+
+    // Call OpenAI Service (first attempt)
+    const response = await makeOemRequest({
+      systemPrompt,
+      userPrompt,
+      model,
+      maxTokens,
+      useWebSearch,
+      headers,
+      hebrewDetected,
+      normalizedQuery,
+      vehicle
+    });
+
+    let result = await processOemResponse(response, vehicle);
+
+    // Apply guardrails and validation
+    result = await applyOemGuardrails(result, {
+      vehicle,
+      normalizedQuery,
+      hasVin,
+      vinHash,
+      correlationId
+    });
+
+    // VIN-enhanced retry logic for low confidence
+    // Only retry if we didn't already use web search in the first attempt
+    if (result.confidence < 0.90 && hasVin && useWebSearch && !response.usedWebSearch) {
+      logger.debug({
+        initialConfidence: result.confidence,
+        retryReason: 'low_confidence_with_vin',
+        correlationId
+      }, 'openai-manager:resolve-oem:retry-attempt');
+
+      try {
+        // Retry with web search explicitly forced
+        const retryResponse = await makeOemRequest({
+          systemPrompt,
+          userPrompt,
+          model,
+          maxTokens,
+          useWebSearch: true,
+          forceWebSearch: true,
+          headers,
+          hebrewDetected,
+          normalizedQuery,
+          vehicle
+        });
+
+        const retryResult = await processOemResponse(retryResponse, vehicle);
+        const processedRetryResult = await applyOemGuardrails(retryResult, {
+          vehicle,
+          normalizedQuery, 
+          hasVin,
+          vinHash,
+          correlationId,
+          isRetry: true
+        });
+
+        // Use retry result if confidence improved significantly
+        if (processedRetryResult.confidence > result.confidence + 0.1) {
+          logger.info({
+            originalConfidence: result.confidence,
+            retryConfidence: processedRetryResult.confidence,
+            improvement: processedRetryResult.confidence - result.confidence,
+            correlationId
+          }, 'openai-manager:resolve-oem:retry-improved');
+          
+          result = processedRetryResult;
+        }
+      } catch (retryError) {
+        logger.warn({
+          retryError: retryError.message,
+          correlationId
+        }, 'openai-manager:resolve-oem:retry-failed');
+        // Continue with original result
+      }
+    }
+
+    // Round confidence to 2 decimals
+    result.confidence = Math.round(result.confidence * 100) / 100;
+
+    // Cache the result
+    await oemCache.set(cacheKey, result);
+    
+    logger.debug({ 
+      cacheKey,
+      cached: true,
+      correlationId 
+    }, 'openai-manager:resolve-oem:cache-set');
+
+    // Log comprehensive telemetry
+    logger.info({
+      oem_detection_attempted: true,
+      oem_detected: Boolean(result.partNumber),
+      confidence: result.confidence,
+      confidence_bucket: getConfidenceBucket(result.confidence),
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: Date.now() - startTime,
+      has_translation: Boolean(result.translated),
+      correlationId
+    }, 'openai-manager:resolve-oem:telemetry');
+
+    logger.info({
+      hasPartNumber: Boolean(result.partNumber),
+      confidence: result.confidence,
+      bucket: getConfidenceBucket(result.confidence),
+      hasTranslation: Boolean(result.translated),
+      vinHash: vinHash || 'none',
+      latencyMs: Date.now() - startTime,
+      correlationId
+    }, 'openai-manager:resolve-oem:success');
+
+    return result;
+
+  } catch (error) {
+    logger.error({
+      error: error.message,
+      code: error.code,
+      vinHash: vinHash || 'none',
+      latencyMs: Date.now() - startTime,
+      correlationId
+    }, 'openai-manager:resolve-oem:error');
+
+    // Log error telemetry
+    logger.info({
+      oem_detection_attempted: true,
+      oem_detected: false,
+      confidence: 0.00,
+      confidence_bucket: 'error',
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: Date.now() - startTime,
+      error_code: error.code || 'UNKNOWN',
+      correlationId
+    }, 'openai-manager:resolve-oem:telemetry');
+
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    throw new AppError('OPENAI_ERROR', 500, `OEM resolution failed: ${error.message}`);
+  }
+}
+
+/**
+ * Make OEM resolution request to OpenAI Service
+ * @param {Object} params - Request parameters
+ * @returns {Promise<Object>} OpenAI service response with metadata
+ */
+async function makeOemRequest(params) {
+  const {
+    systemPrompt,
+    userPrompt,
+    model,
+    maxTokens,
+    useWebSearch,
+    forceWebSearch = false,
+    headers = {},
+    hebrewDetected,
+    normalizedQuery,
+    vehicle
+  } = params;
+
+  // Create mock response for non-live modes
+  let mockResponse;
+  const currentMode = process.env.OPENAI_MODE || 'mock';
+  
+  if (currentMode !== 'live') {
+    // Deterministic mock behavior based on input
+    const component = normalizedQuery.split(' ')[0] || 'part';
+    const hasVin = Boolean(vehicle?.vin);
+    
+    mockResponse = JSON.stringify({
+      partNumber: null, // Conservative - don't invent OEMs in mock mode
+      cleanSearch: `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'} OEM ${component}`.replace(/\s+/g, ' '),
+      translated: hebrewDetected ? `${normalizedQuery} — mock translation` : '',
+      confidence: hasVin ? 0.65 : 0.50 // Higher confidence with VIN
+    });
+  }
+
+  const response = await OpenAIService.responses.create({
+    model,
+    temperature: 0.1,
+    max_output_tokens: maxTokens,
+    response_format: {
+      type: 'json_schema',
+      json_schema: OEM_AI_SCHEMA
+    },
+    tools: (useWebSearch || forceWebSearch) ? [{ type: 'web_search' }] : [],
+    tool_choice: (useWebSearch || forceWebSearch) ? 'auto' : 'none',
+    input: `${systemPrompt}\n\n${userPrompt}`,
+    headers,
+    mockResponse
+  });
+
+  // Add metadata about web search usage
+  // In mock mode, we don't actually use web search unless explicitly forced
+  if (currentMode === 'live') {
+    response.usedWebSearch = Boolean(useWebSearch || forceWebSearch);
+  } else {
+    // In mock mode, only consider web search "used" if explicitly forced
+    response.usedWebSearch = Boolean(forceWebSearch);
+  }
+  
+  return response;
+}
+
+/**
+ * Process OpenAI response and validate schema
+ * @param {Object} response - Raw OpenAI service response  
+ * @param {Object} vehicle - Vehicle context for logging
+ * @returns {Promise<Object>} Parsed and validated OEM result
+ */
+async function processOemResponse(response, vehicle) {
+  // Parse JSON response
+  const parseResult = safeParseAiJson(response);
+  if (!parseResult.ok) {
+    throw new AppError('AI_OUTPUT_EMPTY', 502, `JSON parse failed: ${parseResult.error}`, {
+      vehicle: `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'}`
+    });
+  }
+
+  // Validate against schema
+  const validationResult = validateAgainstSchema(parseResult.value, OEM_AI_SCHEMA);
+  if (!validationResult.ok) {
+    throw new AppError('AI_SCHEMA_MISMATCH', 422, `Schema validation failed: ${validationResult.errors?.join(', ')}`, {
+      vehicle: `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'}`,
+      errors: validationResult.errors
+    });
+  }
+
+  return parseResult.value;
+}
+
+/**
+ * Apply guardrails and validation to OEM result
+ * @param {Object} result - Parsed OEM result
+ * @param {Object} context - Validation context
+ * @returns {Promise<Object>} Validated result with applied guardrails
+ */
+async function applyOemGuardrails(result, context) {
+  const { vehicle, normalizedQuery, hasVin, vinHash, correlationId, isRetry = false } = context;
+  
+  // Validate OEM part number format if present
+  if (result.partNumber) {
+    if (!isValidOemPartNumber(result.partNumber)) {
+      logger.warn({
+        invalidOem: result.partNumber,
+        reason: 'failed_validation',
+        correlationId,
+        isRetry
+      }, 'openai-manager:oem-guardrail:invalid-part-number');
+      
+      // Reset to null if invalid
+      result.partNumber = null;
+      
+      // Reduce confidence for invalid OEM
+      result.confidence = Math.max(0, result.confidence - 0.3);
+    }
+  }
+
+  // Ensure cleanSearch contains vehicle context
+  const vehicleParts = [vehicle?.make, vehicle?.model, String(vehicle?.year)].filter(Boolean);
+  const searchLower = result.cleanSearch.toLowerCase();
+  
+  const missingParts = vehicleParts.filter(part => 
+    !searchLower.includes(String(part).toLowerCase())
+  );
+  
+  if (missingParts.length > 0) {
+    logger.warn({ 
+      originalSearch: result.cleanSearch,
+      missingParts,
+      correlationId,
+      isRetry
+    }, 'openai-manager:oem-guardrail:search-missing-vehicle');
+    
+    // Patch cleanSearch with missing vehicle context
+    const patchedSearch = `${vehicleParts.join(' ')} ${result.partNumber ? 'OEM ' + result.partNumber : 'OEM genuine'}`;
+    result.cleanSearch = patchedSearch.replace(/\s+/g, ' ').trim();
+    
+    logger.debug({
+      originalSearch: result.cleanSearch,
+      patchedSearch: result.cleanSearch,
+      correlationId,
+      isRetry
+    }, 'openai-manager:oem-guardrail:search-patched');
+  }
+
+  // Validate confidence bounds
+  if (typeof result.confidence !== 'number' || result.confidence < 0 || result.confidence > 1) {
+    logger.warn({
+      invalidConfidence: result.confidence,
+      correlationId,
+      isRetry
+    }, 'openai-manager:oem-guardrail:invalid-confidence');
+    
+    // Default to low confidence for invalid values
+    result.confidence = result.partNumber ? 0.3 : 0.0;
+  }
+
+  // Ensure no VIN exposure in any output field
+  const vinPattern = vehicle?.vin ? new RegExp(vehicle.vin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : null;
+  
+  if (vinPattern) {
+    ['partNumber', 'cleanSearch', 'translated'].forEach(field => {
+      if (result[field] && typeof result[field] === 'string' && vinPattern.test(result[field])) {
+        logger.error({
+          field,
+          vinExposed: true,
+          correlationId,
+          isRetry
+        }, 'openai-manager:oem-guardrail:vin-exposure-detected');
+        
+        // Remove VIN from the field
+        result[field] = result[field].replace(vinPattern, '[VIN_REDACTED]');
+        
+        // Reduce confidence due to privacy violation
+        result.confidence = Math.max(0, result.confidence - 0.5);
+      }
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Stage 2: Listings Vetting with comprehensive production logic
+ * Enriches marketplace items with compatibility assessment and confidence scoring
+ * 
+ * @param {Object} payload - Vetting input
+ * @param {Object} payload.vehicle - Vehicle context with optional VIN
+ * @param {string} payload.searchClean - Clean search phrase from Stage 1
+ * @param {string[]} [payload.oemNumbers] - Detected OEM numbers for matching
+ * @param {Object} payload.itemsByProvider - Items grouped by provider (amazon, ebay, temu)
+ * @param {string} [payload.correlationId] - Optional correlation ID for tracing
+ * @returns {Promise<Object>} Enriched items with vetting results
+ * @returns {Array} returns.items - Items with isMatch, confidence, matchedOEM attached
+ * @returns {Object} returns.telemetry - Vetting performance metrics
+ */
+async function vetListings(payload) {
+  const startTime = Date.now();
+  const { vehicle, searchClean, oemNumbers = [], itemsByProvider = {}, correlationId } = payload;
+  
+  // Normalize inputs
+  const normalizedSearchClean = String(searchClean || '').trim();
+  if (!normalizedSearchClean) {
+    throw new AppError('VALIDATION_ERROR', 400, 'searchClean is required and cannot be empty');
+  }
+  
+  // Compute VIN hash for privacy-compliant processing (never log raw VIN)
+  const vinHash = computeVinHash(vehicle?.vin);
+  const hasVin = Boolean(vinHash);
+  
+  // Read current environment configuration
+  const currentEnabled = process.env.OPENAI_ENABLED !== 'false';
+  const currentVettingEnabled = process.env.OPENAI_VETTING_ENABLED !== 'false';
+  const currentMode = process.env.OPENAI_MODE || 'mock';
+  const model = process.env.OPENAI_MODEL || 'gpt-5';
+  const promptVersion = process.env.OPENAI_PROMPT_VERSION || 'vet-v1.0';
+  const schemaVersion = process.env.OPENAI_SCHEMA_VERSION || 'v1.0';
+  const maxTokens = Number(process.env.OPENAI_MAX_OUTPUT_TOKENS || 500);
+  
+  // Flatten items from all providers while preserving order
+  const allItems = [];
+  const providerOrder = ['amazon', 'ebay', 'temu']; // Deterministic ordering
+  
+  providerOrder.forEach(provider => {
+    if (itemsByProvider[provider] && Array.isArray(itemsByProvider[provider])) {
+      itemsByProvider[provider].forEach(item => {
+        allItems.push({ ...item, source: provider });
+      });
+    }
+  });
+  
+  // Add any additional providers not in the standard list
+  Object.entries(itemsByProvider).forEach(([provider, items]) => {
+    if (!providerOrder.includes(provider) && Array.isArray(items)) {
+      items.forEach(item => {
+        allItems.push({ ...item, source: provider });
+      });
+    }
+  });
+
+  logger.debug({
+    hasVin,
+    vinHash: vinHash || 'none',
+    searchClean: normalizedSearchClean,
+    oemCount: oemNumbers.length,
+    providers: Object.keys(itemsByProvider),
+    totalItems: allItems.length,
+    correlationId,
+    mode: currentMode,
+    enabled: currentEnabled,
+    vettingEnabled: currentVettingEnabled
+  }, 'openai-manager:vet-listings:start');
+
+  // Handle disabled modes
+  if (!currentEnabled || !currentVettingEnabled) {
+    logger.info({ 
+      enabled: currentEnabled, 
+      vettingEnabled: currentVettingEnabled,
+      correlationId
+    }, 'openai-manager:vet-listings:disabled');
+    
+    // Return items with no vetting (all false)
+    const disabledItems = allItems.map(item => ({
+      ...item,
+      isMatch: false,
+      confidence: 0.00,
+      matchedOEM: null,
+      reason: currentEnabled ? 'Vetting disabled' : 'AI disabled'
+    }));
+    
+    // Log telemetry for disabled mode
+    logger.info({
+      vetting_attempted: true,
+      items_reviewed: allItems.length,
+      items_matched: 0,
+      match_rate: 0.00,
+      avg_confidence: 0.00,
+      confidence_buckets: { very_low: allItems.length },
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: Date.now() - startTime,
+      correlationId
+    }, 'openai-manager:vet-listings:telemetry');
+    
+    return {
+      items: disabledItems,
+      telemetry: {
+        reviewed: allItems.length,
+        matches: 0,
+        matchRate: 0.00,
+        avgConfidence: 0.00,
+        latencyMs: Date.now() - startTime
+      }
+    };
+  }
+
+  try {
+    // Generate cache key for entire vetting request
+    const providerSet = Object.keys(itemsByProvider).sort().join(',');
+    const cacheKey = makeCacheKey({
+      vehicle,
+      searchClean: normalizedSearchClean,
+      providerSet,
+      promptVer: promptVersion,
+      schemaVer: schemaVersion,
+      vinHash
+    });
+    
+    // Check cache first
+    const cached = await vettingCache.get(cacheKey);
+    if (cached && cached.items && cached.items.length === allItems.length) {
+      logger.debug({ 
+        cacheKey, 
+        itemCount: cached.items.length,
+        correlationId 
+      }, 'openai-manager:vet-listings:cache-hit');
+      
+      // Log telemetry for cache hit
+      logger.info({
+        vetting_attempted: true,
+        items_reviewed: cached.items.length,
+        items_matched: cached.telemetry?.matches || 0,
+        match_rate: cached.telemetry?.matchRate || 0.00,
+        avg_confidence: cached.telemetry?.avgConfidence || 0.00,
+        with_vin: hasVin,
+        cache_hit: true,
+        latency_ms: Date.now() - startTime,
+        correlationId
+      }, 'openai-manager:vet-listings:telemetry');
+      
+      return cached;
+    }
+
+    // Process items individually with OpenAI calls (per-item approach for deterministic ordering)
+    const vettedItems = [];
+    let matchCount = 0;
+    let totalConfidence = 0;
+    const confidenceBuckets = {
+      very_high: 0,
+      high: 0, 
+      medium: 0,
+      low: 0,
+      very_low: 0
+    };
+
+    for (let i = 0; i < allItems.length; i++) {
+      const item = allItems[i];
+      
+      try {
+        logger.debug({
+          itemIndex: i + 1,
+          totalItems: allItems.length,
+          itemSource: item.source,
+          itemTitle: item.title?.substring(0, 50),
+          correlationId
+        }, 'openai-manager:vet-listings:item-start');
+
+        const vettingResult = await vetSingleItem({
+          vehicle,
+          searchClean: normalizedSearchClean,
+          oemNumbers,
+          item,
+          hasVin,
+          model,
+          maxTokens,
+          promptVersion,
+          correlationId
+        });
+
+        // Apply guardrails to vetting result
+        const guardedResult = await applyVettingGuardrails(vettingResult, {
+          item,
+          oemNumbers,
+          hasVin,
+          vinHash,
+          correlationId
+        });
+
+        const vettedItem = {
+          ...item,
+          isMatch: guardedResult.isMatch,
+          confidence: Math.round(guardedResult.confidence * 100) / 100, // Round to 2 decimals
+          matchedOEM: guardedResult.matchedOEM,
+          reason: guardedResult.reason
+        };
+        
+        vettedItems.push(vettedItem);
+        
+        if (vettedItem.isMatch) {
+          matchCount++;
+        }
+        totalConfidence += vettedItem.confidence;
+        
+        // Count confidence buckets
+        const bucket = getVettingConfidenceBucket(vettedItem.confidence);
+        confidenceBuckets[bucket]++;
+
+      } catch (itemError) {
+        logger.warn({
+          itemIndex: i + 1,
+          itemTitle: item.title?.substring(0, 50),
+          error: itemError.message,
+          correlationId
+        }, 'openai-manager:vet-listings:item-error');
+        
+        // Add item with failed vetting
+        const failedItem = {
+          ...item,
+          isMatch: false,
+          confidence: 0.00,
+          matchedOEM: null,
+          reason: 'Vetting failed'
+        };
+        
+        vettedItems.push(failedItem);
+        confidenceBuckets.very_low++;
+      }
+    }
+
+    const telemetry = {
+      reviewed: allItems.length,
+      matches: matchCount,
+      matchRate: allItems.length > 0 ? matchCount / allItems.length : 0.00,
+      avgConfidence: allItems.length > 0 ? totalConfidence / allItems.length : 0.00,
+      confidenceBuckets,
+      latencyMs: Date.now() - startTime
+    };
+
+    const result = {
+      items: vettedItems,
+      telemetry
+    };
+
+    // Cache the result
+    await vettingCache.set(cacheKey, result);
+    
+    logger.debug({ 
+      cacheKey,
+      cached: true,
+      itemCount: vettedItems.length,
+      correlationId 
+    }, 'openai-manager:vet-listings:cache-set');
+
+    // Log comprehensive telemetry
+    logger.info({
+      vetting_attempted: true,
+      items_reviewed: allItems.length,
+      items_matched: matchCount,
+      match_rate: telemetry.matchRate,
+      avg_confidence: telemetry.avgConfidence,
+      confidence_buckets: confidenceBuckets,
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: telemetry.latencyMs,
+      correlationId
+    }, 'openai-manager:vet-listings:telemetry');
+
+    logger.info({
+      itemsReviewed: allItems.length,
+      itemsMatched: matchCount,
+      matchRate: telemetry.matchRate,
+      avgConfidence: telemetry.avgConfidence,
+      vinHash: vinHash || 'none',
+      latencyMs: telemetry.latencyMs,
+      correlationId
+    }, 'openai-manager:vet-listings:success');
+
+    return result;
+
+  } catch (error) {
+    logger.error({
+      error: error.message,
+      code: error.code,
+      vinHash: vinHash || 'none',
+      itemCount: allItems.length,
+      latencyMs: Date.now() - startTime,
+      correlationId
+    }, 'openai-manager:vet-listings:error');
+
+    // Log error telemetry
+    logger.info({
+      vetting_attempted: true,
+      items_reviewed: allItems.length,
+      items_matched: 0,
+      match_rate: 0.00,
+      avg_confidence: 0.00,
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: Date.now() - startTime,
+      error_code: error.code || 'UNKNOWN',
+      correlationId
+    }, 'openai-manager:vet-listings:telemetry');
+
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    throw new AppError('OPENAI_ERROR', 500, `Listings vetting failed: ${error.message}`);
+  }
+}
+
+/**
+ * Vet a single marketplace item for compatibility
+ * @param {Object} params - Single item vetting parameters
+ * @returns {Promise<Object>} Vetting result with isMatch, confidence, matchedOEM, reason
+ */
+async function vetSingleItem(params) {
+  const {
+    vehicle,
+    searchClean,
+    oemNumbers,
+    item,
+    hasVin,
+    model,
+    maxTokens,
+    promptVersion,
+    correlationId
+  } = params;
+
+  // Build prompts
+  const systemPrompt = buildVettingSystem({ 
+    promptVersion 
+  });
+  
+  const userPrompt = buildVettingUser({
+    vehicle,
+    searchClean,
+    oemNumbers,
+    item,
+    hasVin
+  });
+
+  // Prepare headers with correlation ID
+  const headers = correlationId ? { 'x-correlation-id': correlationId } : {};
+
+  // Create mock response for non-live modes
+  let mockResponse;
+  const currentMode = process.env.OPENAI_MODE || 'mock';
+  
+  if (currentMode !== 'live') {
+    // Deterministic mock vetting logic based on OEM presence and toy/replica detection
+    const titleLower = (item.title || '').toLowerCase();
+    const hasToyKeywords = hasToyReplicaKeywords(item.title || '');
+    
+    // Look for exact OEM matches in title
+    const matchedOem = oemNumbers.find(oem => 
+      titleLower.includes(oem.toLowerCase())
+    ) || null;
+    
+    let isMatch = false;
+    let confidence = 0.10; // Default low confidence
+    let reason = 'No clear compatibility indicators';
+    
+    if (hasToyKeywords) {
+      // Penalty for toy/replica keywords
+      isMatch = false;
+      confidence = 0.05;
+      reason = 'Contains toy/replica keywords';
+    } else if (matchedOem) {
+      // High confidence for exact OEM match
+      isMatch = true;
+      confidence = hasVin ? 0.92 : 0.88; // Slightly higher with VIN
+      reason = `Contains exact OEM: ${matchedOem}`;
+    } else if (titleLower.includes('oem') || titleLower.includes('genuine') || titleLower.includes('original')) {
+      // Medium confidence for quality indicators
+      isMatch = false; // Conservative without exact OEM
+      confidence = hasVin ? 0.45 : 0.35;
+      reason = 'Quality indicators present but no exact OEM match';
+    }
+    
+    mockResponse = JSON.stringify({
+      isMatch,
+      confidence,
+      matchedOEM: matchedOem,
+      reason
+    });
+  }
+
+  // Call OpenAI Service
+  const response = await OpenAIService.responses.create({
+    model,
+    temperature: 0.0, // Deterministic for vetting
+    max_output_tokens: maxTokens,
+    response_format: {
+      type: 'json_schema',
+      json_schema: VETTING_AI_SCHEMA
+    },
+    tools: [], // No tools for vetting
+    tool_choice: 'none',
+    input: `${systemPrompt}\n\n${userPrompt}`,
+    headers,
+    mockResponse
+  });
+
+  // Parse and validate response
+  const parseResult = safeParseAiJson(response);
+  if (!parseResult.ok) {
+    throw new AppError('AI_OUTPUT_EMPTY', 502, `Vetting JSON parse failed: ${parseResult.error}`, {
+      itemTitle: item.title?.substring(0, 50)
+    });
+  }
+
+  const validationResult = validateAgainstSchema(parseResult.value, VETTING_AI_SCHEMA);
+  if (!validationResult.ok) {
+    throw new AppError('AI_SCHEMA_MISMATCH', 422, `Vetting schema validation failed: ${validationResult.errors?.join(', ')}`, {
+      itemTitle: item.title?.substring(0, 50),
+      errors: validationResult.errors
+    });
+  }
+
+  return parseResult.value;
+}
+
+/**
+ * Apply guardrails to vetting results
+ * @param {Object} result - Raw vetting result from OpenAI
+ * @param {Object} context - Vetting context for guardrails
+ * @returns {Promise<Object>} Guarded vetting result
+ */
+async function applyVettingGuardrails(result, context) {
+  const { item, oemNumbers, hasVin, vinHash, correlationId } = context;
+  
+  // Ensure result has required fields with defaults
+  const guardedResult = {
+    isMatch: Boolean(result.isMatch),
+    confidence: typeof result.confidence === 'number' ? result.confidence : 0.00,
+    matchedOEM: result.matchedOEM || null,
+    reason: result.reason || 'No reason provided'
+  };
+
+  // Validate matchedOEM evidence-based requirement
+  if (guardedResult.matchedOEM) {
+    const titleLower = (item.title || '').toLowerCase();
+    const descLower = (item.description || '').toLowerCase(); 
+    const matchedOemLower = guardedResult.matchedOEM.toLowerCase();
+    
+    // Check if matchedOEM is explicitly mentioned in item data
+    const hasEvidence = titleLower.includes(matchedOemLower) || 
+                       descLower.includes(matchedOemLower) ||
+                       oemNumbers.some(oem => oem.toLowerCase() === matchedOemLower);
+    
+    if (!hasEvidence) {
+      logger.warn({
+        matchedOEM: guardedResult.matchedOEM,
+        itemTitle: item.title?.substring(0, 50),
+        reason: 'no_explicit_evidence',
+        correlationId
+      }, 'openai-manager:vetting-guardrail:oem-no-evidence');
+      
+      // Remove matchedOEM without evidence and reduce confidence
+      guardedResult.matchedOEM = null;
+      guardedResult.confidence = Math.max(0, guardedResult.confidence - 0.3);
+      guardedResult.reason = 'OEM removed - no explicit evidence found';
+    }
+  }
+
+  // Apply toy/replica penalty
+  const itemText = `${item.title || ''} ${item.description || ''}`;
+  const hasToyKeywords = hasToyReplicaKeywords(itemText);
+  
+  if (hasToyKeywords) {
+    logger.warn({
+      itemTitle: item.title?.substring(0, 50),
+      toyKeywordsDetected: true,
+      originalMatch: guardedResult.isMatch,
+      originalConfidence: guardedResult.confidence,
+      correlationId
+    }, 'openai-manager:vetting-guardrail:toy-replica-penalty');
+    
+    // Force isMatch to false unless we have very strong OEM evidence (rare edge case)
+    if (guardedResult.confidence < 0.95 || !guardedResult.matchedOEM) {
+      guardedResult.isMatch = false;
+      guardedResult.confidence = Math.min(0.20, guardedResult.confidence); // Cap at 0.20
+      guardedResult.reason = 'Toy/replica keywords detected';
+    }
+  }
+
+  // Validate confidence bounds
+  if (guardedResult.confidence < 0 || guardedResult.confidence > 1) {
+    logger.warn({
+      invalidConfidence: guardedResult.confidence,
+      itemTitle: item.title?.substring(0, 50),
+      correlationId
+    }, 'openai-manager:vetting-guardrail:invalid-confidence');
+    
+    guardedResult.confidence = Math.max(0, Math.min(1, guardedResult.confidence));
+  }
+
+  // Ensure isMatch consistency with confidence
+  if (guardedResult.isMatch && guardedResult.confidence < 0.70) {
+    logger.warn({
+      inconsistentResult: true,
+      isMatch: guardedResult.isMatch,
+      confidence: guardedResult.confidence,
+      itemTitle: item.title?.substring(0, 50),
+      correlationId
+    }, 'openai-manager:vetting-guardrail:match-confidence-inconsistent');
+    
+    // Force isMatch to false if confidence is too low
+    guardedResult.isMatch = false;
+    guardedResult.reason = 'Confidence too low for positive match';
+  }
+
+  // Ensure no VIN exposure in any output field
+  const vinPattern = context.vehicle?.vin ? 
+    new RegExp(context.vehicle.vin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : null;
+  
+  if (vinPattern) {
+    ['matchedOEM', 'reason'].forEach(field => {
+      if (guardedResult[field] && typeof guardedResult[field] === 'string' && 
+          vinPattern.test(guardedResult[field])) {
+        
+        logger.error({
+          field,
+          vinExposed: true,
+          itemTitle: item.title?.substring(0, 50),
+          correlationId
+        }, 'openai-manager:vetting-guardrail:vin-exposure-detected');
+        
+        // Remove VIN from the field
+        guardedResult[field] = guardedResult[field].replace(vinPattern, '[VIN_REDACTED]');
+        
+        // Force negative result due to privacy violation
+        guardedResult.isMatch = false;
+        guardedResult.confidence = Math.max(0, guardedResult.confidence - 0.8);
+      }
+    });
+  }
+
+  return guardedResult;
+}
+
+module.exports = {
+  resolveOEM,
+  vetListings
+};

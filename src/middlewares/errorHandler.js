@@ -97,7 +97,7 @@ function notFoundHandler(req, res) {
     method: req.method
   }, 'route-not-found');
 
-  const notFoundError = AppError.notFound(`Route ${req.method} ${req.originalUrl} not found`);
+  const notFoundError = new AppError('NOT_FOUND', 404, `Route ${req.method} ${req.originalUrl} not found`);
   res.status(404).json(notFoundError.toJSON());
 }
 

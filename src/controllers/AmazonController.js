@@ -18,18 +18,19 @@
  */
 
 const AmazonService = require('../services/AmazonService');
+const { vetListings } = require('../managers/OpenAIManager');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
 const { parsePrice, parseRating, normalizeCondition } = require('../utils/price');
 
 /**
  * Normalize Amazon item to standard DTO format
- * @param {Object} item - Raw Amazon item
- * @param {Object} [vettingResult] - OpenAI vetting result
- * @param {string} [matchedOEM] - Matched OEM number if any
+ * @param {Object} item - Raw Amazon item (may already include vetting fields from OpenAI)
+ * @param {Object} [vettingResult] - OpenAI vetting result overrides
+ * @param {string} [matchedOEMOverride] - Matched OEM number override
  * @returns {Object} Normalized item DTO
  */
-function normalizeItem(item, vettingResult = {}, matchedOEM = null) {
+function normalizeItem(item, vettingResult = {}, matchedOEMOverride = null) {
   // Parse price information
   const priceInfo = parsePrice(item.price || item.product_price || item.current_price || {
     amount: item.price_amount,
@@ -44,9 +45,12 @@ function normalizeItem(item, vettingResult = {}, matchedOEM = null) {
     image: item.image || item.product_photo || item.thumbnail || null,
     link: item.link || item.product_url || item.url || null,
     source: 'amazon',
-    matchedOEM: matchedOEM || null,
-    isMatch: vettingResult.isMatch || null,
-    confidence: vettingResult.confidence || null,
+    
+    // Vetting fields - use overrides first, then item values, then null
+    matchedOEM: matchedOEMOverride !== null ? matchedOEMOverride : (item.matchedOEM || null),
+    isMatch: vettingResult.hasOwnProperty('isMatch') ? vettingResult.isMatch : (item.isMatch || null),
+    confidence: vettingResult.hasOwnProperty('confidence') ? vettingResult.confidence : (item.confidence || null),
+    
     // Optional fields - explicitly null if not available
     priceDisplay: priceInfo.priceDisplay || null,
     sellerName: item.seller || item.seller_name || null,
@@ -118,17 +122,56 @@ function createControllerTelemetry(vettedItems, serviceTelemetry) {
 async function search(req, res, next) {
   const startTime = Date.now();
   const reqId = req.id;
+  const correlationId = req.headers['x-correlation-id'] || reqId;
   
   try {
-    // Extract validated parameters
-    const { searchClean, oemNumbers, country, page } = req.query;
+    // Extract validated parameters (including optional vehicle fields)
+    const { 
+      searchClean, 
+      oemNumbers, 
+      country, 
+      page,
+      make,
+      model, 
+      year,
+      engine,
+      vin
+    } = req.query;
     
+    // Build vehicle object if any vehicle fields provided
+    const vehicle = (make || model || year || engine || vin) ? {
+      make: make || undefined,
+      model: model || undefined,
+      year: year || undefined,
+      engine: engine || undefined,
+      vin: vin || undefined
+    } : undefined;
+
+    // Check feature flags
+    const openaiEnabled = process.env.OPENAI_ENABLED !== 'false';
+    const vettingEnabled = process.env.OPENAI_VETTING_ENABLED !== 'false';
+    const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean;
+
     logger.info({
       reqId,
+      correlationId,
       searchCleanLength: searchClean.length,
       oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
       country,
-      page
+      page,
+      hasVehicle: Boolean(vehicle),
+      vehicleContext: vehicle ? {
+        make: vehicle.make,
+        model: vehicle.model, 
+        year: vehicle.year,
+        hasEngine: Boolean(vehicle.engine),
+        hasVin: Boolean(vehicle.vin) // Log presence, not value
+      } : null,
+      flags: {
+        openaiEnabled,
+        vettingEnabled,
+        shouldVet: shouldVetResults
+      }
     }, 'amazon-controller:search:start');
 
     // Step 1: Get raw results from Amazon API
@@ -139,22 +182,58 @@ async function search(req, res, next) {
       page
     });
 
-    // Step 2: TODO - Call OpenAIManager Stage 2 for result vetting
-    // For now, we'll create mock vetting results until OpenAIManager is available
-    const vettedItems = serviceResult.items.map(item => {
-      // Mock vetting result - TODO: Replace with actual OpenAIManager.vetResults() call
-      const mockVettingResult = {
-        isMatch: Math.random() > 0.5, // Random for now
-        confidence: Math.random() * 0.8 + 0.2 // 0.2-1.0 range
-      };
-      
-      // TODO: Determine matchedOEM from actual vetting
-      const matchedOEM = Array.isArray(oemNumbers) && oemNumbers.length > 0 
-        ? oemNumbers[0] 
-        : null;
-      
-      return normalizeItem(item, mockVettingResult, matchedOEM);
-    });
+    let vettedItems;
+
+    // Step 2: Call OpenAIManager Stage 2 for result vetting (if enabled and vehicle context available)
+    if (shouldVetResults && serviceResult.items.length > 0) {
+      try {
+        const vettingPayload = {
+          vehicle,
+          searchClean,
+          oemNumbers: Array.isArray(oemNumbers) ? oemNumbers : undefined,
+          itemsByProvider: {
+            amazon: serviceResult.items
+          },
+          correlationId
+        };
+
+        const vettingResult = await vetListings(vettingPayload);
+        
+        // Merge vetting results with original items (maintain order)
+        vettedItems = vettingResult.items.map(vettedItem => {
+          return normalizeItem(vettedItem, {
+            isMatch: vettedItem.isMatch,
+            confidence: vettedItem.confidence
+          }, vettedItem.matchedOEM);
+        });
+
+        logger.debug({
+          reqId,
+          correlationId,
+          itemsVetted: vettingResult.items.length,
+          matches: vettingResult.telemetry.matches,
+          avgConfidence: vettingResult.telemetry.avgConfidence
+        }, 'amazon-controller:search:vetting-complete');
+
+      } catch (vettingError) {
+        logger.error({
+          reqId,
+          correlationId,
+          vettingError: vettingError.message,
+          code: vettingError.code
+        }, 'amazon-controller:search:vetting-failed');
+        
+        // Graceful degradation: return items with null vetting fields
+        vettedItems = serviceResult.items.map(item => 
+          normalizeItem(item, { isMatch: null, confidence: null }, null)
+        );
+      }
+    } else {
+      // No vetting - return items with null vetting fields
+      vettedItems = serviceResult.items.map(item => 
+        normalizeItem(item, { isMatch: null, confidence: null }, null)
+      );
+    }
 
     // Step 3: Create controller telemetry
     const controllerTelemetry = createControllerTelemetry(vettedItems, serviceResult.telemetry);
@@ -162,11 +241,13 @@ async function search(req, res, next) {
 
     logger.info({
       reqId,
+      correlationId,
       ...controllerTelemetry,
-      total_latency_ms: totalLatency
+      vettingUsed: shouldVetResults,
+      totalLatencyMs: totalLatency
     }, 'amazon-controller:search:success');
 
-    // Step 4: Return normalized DTO
+    // Step 4: Return normalized DTO (never expose VIN)
     res.status(200).json(vettedItems);
 
   } catch (error) {
@@ -174,9 +255,10 @@ async function search(req, res, next) {
     
     logger.error({
       reqId,
+      correlationId,
       error: error.message,
       code: error.code,
-      total_latency_ms: totalLatency
+      totalLatencyMs: totalLatency
     }, 'amazon-controller:search:error');
 
     next(error);

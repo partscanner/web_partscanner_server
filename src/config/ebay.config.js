@@ -32,7 +32,7 @@ const BASE_URL = process.env.MARKET_EBAY_BASE_URL || 'https://ebay-data-scraper.
 
 // Fail-fast validation
 if (!API_KEY) {
-  throw AppError.internalServerError('Missing MARKET_EBAY_API_KEY environment variable', {
+  throw new AppError('INTERNAL_SERVER_ERROR', 500, 'Missing MARKET_EBAY_API_KEY environment variable', {
     context: 'EbayConfig'
   });
 }

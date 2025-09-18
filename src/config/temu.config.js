@@ -32,7 +32,7 @@ const BASE_URL = process.env.MARKET_TEMU_BASE_URL || 'https://temu.p.rapidapi.co
 
 // Fail-fast validation
 if (!API_KEY) {
-  throw AppError.internalServerError('Missing MARKET_TEMU_API_KEY environment variable', {
+  throw new AppError('INTERNAL_SERVER_ERROR', 500, 'Missing MARKET_TEMU_API_KEY environment variable', {
     context: 'TemuConfig'
   });
 }

@@ -17,6 +17,7 @@
  */
 
 const TemuService = require('../services/TemuService');
+const { vetListings } = require('../managers/OpenAIManager');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
 const { parsePrice, parseRating, normalizeCondition } = require('../utils/price');
@@ -36,20 +37,59 @@ const { parsePrice, parseRating, normalizeCondition } = require('../utils/price'
 async function search(req, res, next) {
   const startTime = Date.now();
   const reqId = req.id;
+  const correlationId = req.headers['x-correlation-id'] || reqId;
 
   try {
-    // Extract validated { searchClean, oemNumbers, country, page }
-    const { searchClean, oemNumbers, country, page } = req.query;
+    // Extract validated parameters (including optional vehicle fields)
+    const { 
+      searchClean, 
+      oemNumbers, 
+      country, 
+      page,
+      make,
+      model, 
+      year,
+      engine,
+      vin
+    } = req.query;
+
+    // Build vehicle object if any vehicle fields provided
+    const vehicle = (make || model || year || engine || vin) ? {
+      make: make || undefined,
+      model: model || undefined,
+      year: year || undefined,
+      engine: engine || undefined,
+      vin: vin || undefined
+    } : undefined;
+
+    // Check feature flags
+    const openaiEnabled = process.env.OPENAI_ENABLED !== 'false';
+    const vettingEnabled = process.env.OPENAI_VETTING_ENABLED !== 'false';
+    const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean;
 
     logger.info({
       reqId,
+      correlationId,
       searchCleanLength: searchClean.length,
       oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
       country,
-      page
+      page,
+      hasVehicle: Boolean(vehicle),
+      vehicleContext: vehicle ? {
+        make: vehicle.make,
+        model: vehicle.model,
+        year: vehicle.year,
+        hasEngine: Boolean(vehicle.engine),
+        hasVin: Boolean(vehicle.vin) // Log presence, not value
+      } : null,
+      flags: {
+        openaiEnabled,
+        vettingEnabled,
+        shouldVet: shouldVetResults
+      }
     }, 'temu-controller:search:start');
 
-    // Call TemuService.search(params)
+    // Step 1: Get raw results from Temu API
     const serviceResult = await TemuService.search({
       searchClean,
       oemNumbers,
@@ -57,26 +97,71 @@ async function search(req, res, next) {
       page
     });
 
-    // TODO: Replace with actual OpenAIManager.vetResults() call
-    // For now, using mock vetting results
-    const vettedItems = serviceResult.items.map(item => {
-      const mockVettingResult = {
-        isMatch: null, // Stage 2 not integrated yet
-        confidence: null
-      };
-      const matchedOEM = null; // Stage 2 not integrated yet
-      return normalizeTemuItem(item, mockVettingResult, matchedOEM);
-    });
+    let vettedItems;
+
+    // Step 2: Call OpenAIManager Stage 2 for result vetting (if enabled and vehicle context available)
+    if (shouldVetResults && serviceResult.items.length > 0) {
+      try {
+        const vettingPayload = {
+          vehicle,
+          searchClean,
+          oemNumbers: Array.isArray(oemNumbers) ? oemNumbers : undefined,
+          itemsByProvider: {
+            temu: serviceResult.items
+          },
+          correlationId
+        };
+
+        const vettingResult = await vetListings(vettingPayload);
+        
+        // Merge vetting results with original items (maintain order)
+        vettedItems = vettingResult.items.map(vettedItem => {
+          return normalizeTemuItem(vettedItem, {
+            isMatch: vettedItem.isMatch,
+            confidence: vettedItem.confidence
+          }, vettedItem.matchedOEM);
+        });
+
+        logger.debug({
+          reqId,
+          correlationId,
+          itemsVetted: vettingResult.items.length,
+          matches: vettingResult.telemetry.matches,
+          avgConfidence: vettingResult.telemetry.avgConfidence
+        }, 'temu-controller:search:vetting-complete');
+
+      } catch (vettingError) {
+        logger.error({
+          reqId,
+          correlationId,
+          vettingError: vettingError.message,
+          code: vettingError.code
+        }, 'temu-controller:search:vetting-failed');
+        
+        // Graceful degradation: return items with null vetting fields
+        vettedItems = serviceResult.items.map(item => 
+          normalizeTemuItem(item, { isMatch: null, confidence: null }, null)
+        );
+      }
+    } else {
+      // No vetting - return items with null vetting fields
+      vettedItems = serviceResult.items.map(item => 
+        normalizeTemuItem(item, { isMatch: null, confidence: null }, null)
+      );
+    }
 
     const controllerTelemetry = createControllerTelemetry(vettedItems, serviceResult.telemetry);
     const totalLatency = Date.now() - startTime;
 
     logger.info({
       reqId,
+      correlationId,
       ...controllerTelemetry,
-      total_latency_ms: totalLatency
+      vettingUsed: shouldVetResults,
+      totalLatencyMs: totalLatency
     }, 'temu-controller:search:success');
 
+    // Return normalized DTO (never expose VIN)
     res.status(200).json(vettedItems);
 
   } catch (error) {
@@ -84,9 +169,10 @@ async function search(req, res, next) {
 
     logger.error({
       reqId,
+      correlationId,
       error: error.message,
       code: error.code,
-      total_latency_ms: totalLatency
+      totalLatencyMs: totalLatency
     }, 'temu-controller:search:error');
 
     next(error);

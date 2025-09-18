@@ -21,7 +21,7 @@ const amazonRouter = require('./src/routes/amazon.routes.js');
 const ebayRouter = require('./src/routes/ebay.routes.js');
 const temuRouter = require('./src/routes/temu.routes.js');
 // const carImageRoutes = require('./src/routes/carImage.js'); // Disabled for now
-const oemRoutes = require('./src/routes/oem.js');
+const oemRoutes = require('./src/routes/oem.routes.js');
 
 const app = express();
 
@@ -83,8 +83,8 @@ app.get('/health', (_req, res) => {
 app.use('/api/amazon', amazonRouter);
 app.use('/api/ebay', ebayRouter);
 app.use('/api/temu', temuRouter);
+app.use('/api/oem', oemRoutes); // Now CommonJS compatible
 // app.use("/api/car-image", carImageRoutes); // Disabled for now
-// app.use("/api/oem", oemRoutes); // Disabled for smoke test due to ESM/CommonJS mix
 // app.use("/api/verify", verifyListingsRoutes); // TODO: Add verifyListingsRoutes import
 
 // Error handling middleware

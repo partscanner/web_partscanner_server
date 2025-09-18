@@ -19,6 +19,7 @@ const z = require('zod');
 /**
  * Schema for Temu search endpoint
  * Validates: searchClean (required), oemNumbers?, country?, page?
+ * Optional vehicle context for OpenAI vetting: make, model, year, engine, vin
  * Normalization: trim strings, default values, coerce page to number
  * Constraints: searchClean minLength 2, page range 1-5, country enum
  */
@@ -51,7 +52,14 @@ const TemuSearchSchema = z.object({
     .int('Page must be an integer')
     .min(1, 'Page must be at least 1')
     .max(5, 'Page must be at most 5')
-    .default(1)
+    .default(1),
+
+  // Optional vehicle context for OpenAI vetting enhancement
+  make: z.string().trim().min(1).max(50).optional().transform(val => val?.length ? val : undefined),
+  model: z.string().trim().min(1).max(50).optional().transform(val => val?.length ? val : undefined),
+  year: z.coerce.number().int().min(1990).max(new Date().getFullYear() + 2).optional().transform(val => val || undefined),
+  engine: z.string().trim().min(1).max(100).optional().transform(val => val?.length ? val : undefined),
+  vin: z.string().trim().toUpperCase().min(9).max(20).regex(/^[A-HJ-NPR-Z0-9]+$/).optional().transform(val => val?.length ? val : undefined)
 });
 
 /**
