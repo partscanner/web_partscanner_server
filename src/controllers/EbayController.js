@@ -67,6 +67,16 @@ async function search(req, res, next) {
     const vettingEnabled = process.env.OPENAI_VETTING_ENABLED !== 'false';
     const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean;
 
+    // Observability hook: Market search start
+    logger.info({
+      provider: 'ebay',
+      itemCountPlanned: 'unknown_before_service',
+      flags: { openaiEnabled, vettingEnabled },
+      hasVehicle: Boolean(make || model || year || engine || vin),
+      hasVin: Boolean(vin),
+      correlationId
+    }, 'market:search:start');
+
     logger.info({
       reqId,
       correlationId,
@@ -97,6 +107,15 @@ async function search(req, res, next) {
       page
     });
 
+    // Observability hook: Service call complete
+    logger.info({
+      provider: 'ebay',
+      itemCount: serviceResult.items.length,
+      flags: { openaiEnabled, vettingEnabled },
+      willVet: serviceResult.items.length > 0 && shouldVetResults,
+      correlationId
+    }, 'market:search:service_done');
+
     let vettedItems;
 
     // Step 2: Call OpenAIManager Stage 2 for result vetting (if enabled and vehicle context available)
@@ -121,6 +140,20 @@ async function search(req, res, next) {
             confidence: vettedItem.confidence
           }, vettedItem.matchedOEM);
         });
+
+        // Observability hook: Vetting complete
+        const matches = vettedItems.filter(item => item.isMatch === true);
+        const avgConfidence = matches.length > 0 
+          ? matches.reduce((sum, item) => sum + item.confidence, 0) / matches.length 
+          : null;
+        
+        logger.info({
+          provider: 'ebay',
+          itemsVetted: vettedItems.length,
+          matches: matches.length,
+          avgConfidence: Number.isFinite(avgConfidence) ? Number(avgConfidence.toFixed(2)) : null,
+          correlationId
+        }, 'market:search:vetting_done');
 
         logger.debug({
           reqId,

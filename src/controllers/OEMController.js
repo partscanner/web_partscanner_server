@@ -69,6 +69,18 @@ async function extract(req, res, next) {
       vin: vin ? String(vin).trim() : undefined
     };
 
+    // Observability hook: OEM extraction start
+    const openaiEnabled = process.env.OPENAI_ENABLED !== 'false';
+    const useWebSearch = process.env.OPENAI_USE_WEB_SEARCH === 'true';
+    
+    logger.info({
+      operation: 'oem_extract',
+      flags: { openaiEnabled, useWebSearch },
+      hasVehicle: Boolean(manufacturer || model || year || engine || vin),
+      hasVin: Boolean(vin),
+      correlationId
+    }, 'oem:extract:start');
+
     // Log request start (never log raw VIN)
     logger.info({
       reqId,
@@ -83,8 +95,8 @@ async function extract(req, res, next) {
       userQueryLength: userQuery.length,
       locale,
       flags: {
-        openaiEnabled: process.env.OPENAI_ENABLED !== 'false',
-        useWebSearch: process.env.OPENAI_USE_WEB_SEARCH === 'true'
+        openaiEnabled,
+        useWebSearch
       }
     }, 'oem-controller:extract:start');
 
@@ -97,6 +109,16 @@ async function extract(req, res, next) {
     });
 
     const totalLatency = Date.now() - startTime;
+    
+    // Observability hook: OEM extraction complete  
+    logger.info({
+      operation: 'oem_extract',
+      detected: Boolean(result.partNumber),
+      confidence: result.confidence,
+      latencyMs: totalLatency,
+      usedWebSearch: result.usedWebSearch || false, // If Manager exposes this
+      correlationId
+    }, 'oem:extract:done');
 
     // Log successful extraction (never log VIN or partNumber values)
     logger.info({
