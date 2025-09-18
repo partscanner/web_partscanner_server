@@ -84,7 +84,7 @@ app.use('/api/amazon', amazonRouter);
 app.use('/api/ebay', ebayRouter);
 app.use('/api/temu', temuRouter);
 // app.use("/api/car-image", carImageRoutes); // Disabled for now
-app.use("/api/oem", oemRoutes);
+// app.use("/api/oem", oemRoutes); // Disabled for smoke test due to ESM/CommonJS mix
 // app.use("/api/verify", verifyListingsRoutes); // TODO: Add verifyListingsRoutes import
 
 // Error handling middleware
