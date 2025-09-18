@@ -1,0 +1,69 @@
+{
+  "valid_vehicles": [
+    {
+      "make": "Honda",
+      "model": "Civic", 
+      "subModel": "EX",
+      "year": "2003",
+      "engine": "1.7L I4",
+      "vin": "1HGEM21503L000001"
+    },
+    {
+      "make": "Toyota",
+      "model": "Camry",
+      "subModel": "LE", 
+      "year": "2020",
+      "engine": "2.5L I4",
+      "vin": "4T1C11AK5LU000002"
+    },
+    {
+      "make": "BMW",
+      "model": "3 Series",
+      "subModel": "320i",
+      "year": "2019", 
+      "engine": "2.0L Turbo I4",
+      "vin": "WBA8B3G50K5N00003"
+    }
+  ],
+  "minimal_vehicle": {
+    "make": "Honda",
+    "model": "Civic",
+    "year": "2003"
+  },
+  "vehicle_with_oem": {
+    "make": "Honda", 
+    "model": "Civic",
+    "year": "2003",
+    "targetOEM": "45022-S9A-000",
+    "searchClean": "brake pads honda civic"
+  },
+  "search_contexts": [
+    {
+      "searchClean": "brake pads honda civic 2003",
+      "oemNumbers": ["45022-S9A-000"], 
+      "vehicle": {
+        "make": "Honda",
+        "model": "Civic", 
+        "year": "2003"
+      }
+    },
+    {
+      "searchClean": "oil filter toyota camry",
+      "oemNumbers": ["04152-YZZA1"],
+      "vehicle": {
+        "make": "Toyota",
+        "model": "Camry",
+        "year": "2020" 
+      }
+    },
+    {
+      "searchClean": "headlight bulb bmw 3 series",
+      "oemNumbers": [],
+      "vehicle": {
+        "make": "BMW",
+        "model": "3 Series",
+        "year": "2019"
+      }
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+/**
+ * Express application setup with middleware and routing
+ * 
+ * Responsibilities:
+ * - Configure Express app with security middleware
+ * - Mount API route handlers
+ * - Setup global error handling
+ * - Export configured app for server.js
+ * 
+ * @module app
+ */
+
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const morgan = require('morgan');
+const { requestLogger } = require('./src/middlewares/requestLogger.js');
+
+// Import route handlers
+const amazonRouter = require('./src/routes/amazon.routes.js');
+const ebayRouter = require('./src/routes/ebay.routes.js');
+const temuRouter = require('./src/routes/temu.routes.js');
+// const carImageRoutes = require('./src/routes/carImage.js'); // Disabled for now
+const oemRoutes = require('./src/routes/oem.js');
+
+const app = express();
+
+// Security and middleware setup
+app.use(helmet());
+app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
+app.use(express.json());
+app.use(requestLogger); // minimal request logs with requestId
+app.use(morgan('dev'));
+
+// Environment configuration validation (for debugging)
+console.log('[ENV] AMAZON_RAPIDAPI_HOST present?', Boolean(process.env.AMAZON_RAPIDAPI_HOST));
+console.log('[ENV] AMAZON_RAPIDAPI_HOST:', process.env.AMAZON_RAPIDAPI_HOST || '(default: real-time-amazon-data.p.rapidapi.com)');
+console.log('[ENV] AMAZON_RAPIDAPI_BASE_URL:', process.env.AMAZON_RAPIDAPI_BASE_URL || '(default: https://real-time-amazon-data.p.rapidapi.com)');
+console.log('----------------------------------------------------------------');
+console.log('[ENV] EBAY_RAPIDAPI_HOST present?', Boolean(process.env.EBAY_RAPIDAPI_HOST));
+console.log('[ENV] EBAY_RAPIDAPI_HOST:', process.env.EBAY_RAPIDAPI_HOST || '(default: ebay-data-scraper.p.rapidapi.com)');
+console.log('[ENV] EBAY_RAPIDAPI_BASE_URL:', process.env.EBAY_RAPIDAPI_BASE_URL || '(default: https://ebay-data-scraper.p.rapidapi.com)');
+console.log('----------------------------------------------------------------');
+console.log('[ENV] TEMU_RAPIDAPI_HOST present?', Boolean(process.env.TEMU_RAPIDAPI_HOST));
+console.log('[ENV] TEMU_RAPIDAPI_HOST:', process.env.TEMU_RAPIDAPI_HOST || '(default: temu.p.rapidapi.com)');
+console.log('[ENV] TEMU_RAPIDAPI_BASE_URL:', process.env.TEMU_RAPIDAPI_BASE_URL || '(default: https://temu.p.rapidapi.com)');
+console.log('----------------------------------------------------------------');
+console.log('[ENV] CARS_RAPIDAPI_HOST present?', Boolean(process.env.CARS_RAPIDAPI_HOST));
+console.log('[ENV] CARS_RAPIDAPI_HOST:', process.env.CARS_RAPIDAPI_HOST || '(default: cars-database-with-image.p.rapidapi.com)');
+console.log('[ENV] CARS_RAPIDAPI_BASE_URL:', process.env.CARS_RAPIDAPI_BASE_URL || '(default: https://cars-database-with-image.p.rapidapi.com)');
+console.log('----------------------------------------------------------------');
+
+// Global health endpoint - shows service status without detailed checks
+app.get('/health', (_req, res) => {
+  try {
+    // Check service enablement without making actual API calls
+    const amazonConfig = require('./src/config/amazon.config.js');
+    const ebayConfig = require('./src/config/ebay.config.js'); 
+    const temuConfig = require('./src/config/temu.config.js');
+
+    const services = {
+      amazon: amazonConfig.enabled ? 'enabled' : 'disabled',
+      ebay: ebayConfig.enabled ? 'enabled' : 'disabled',
+      temu: temuConfig.enabled ? 'enabled' : 'disabled'
+    };
+
+    res.json({ 
+      ok: true, 
+      services, 
+      timestamp: new Date().toISOString() 
+    });
+  } catch (error) {
+    // Fallback if config loading fails
+    res.json({ 
+      ok: true, 
+      services: { status: 'config_error' },
+      timestamp: new Date().toISOString() 
+    });
+  }
+});
+
+// API routes mounting
+app.use('/api/amazon', amazonRouter);
+app.use('/api/ebay', ebayRouter);
+app.use('/api/temu', temuRouter);
+// app.use("/api/car-image", carImageRoutes); // Disabled for now
+app.use("/api/oem", oemRoutes);
+// app.use("/api/verify", verifyListingsRoutes); // TODO: Add verifyListingsRoutes import
+
+// Error handling middleware
+const { errorHandler, notFoundHandler } = require('./src/middlewares/errorHandler.js');
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+module.exports = app;

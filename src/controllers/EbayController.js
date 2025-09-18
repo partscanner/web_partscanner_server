@@ -1,0 +1,228 @@
+/**
+ * Orchestrates eBay search and details use cases. Calls EbayService for IO, OpenAIManager for vetting, returns normalized DTO.
+ *
+ * Responsibilities:
+ * - Extract validated HTTP parameters
+ * - Call EbayService for raw marketplace data
+ * - Call OpenAIManager for Stage 2 result vetting (TODO Phase 5)
+ * - Normalize items to standard DTO format
+ * - Handle errors and return appropriate HTTP responses
+ *
+ * Layer: Controllers (request orchestration)
+ * Input: HTTP req/res/next from routes
+ * Output: JSON response with standardized DTO
+ * Next Layer: Services (EbayService), Managers (OpenAIManager)
+ *
+ * @module controllers/EbayController
+ */
+
+const EbayService = require('../services/EbayService');
+const { AppError } = require('../errors/AppError');
+const { logger } = require('../utils/logger');
+const { parsePrice, parseRating, normalizeCondition } = require('../utils/price');
+
+/**
+ * Search eBay marketplace
+ * @param {Object} req - Express request object
+ * @param {Object} req.query - Validated query parameters
+ * @param {string} req.query.searchClean - Search terms (required)
+ * @param {string[]} req.query.oemNumbers - OEM numbers (optional)
+ * @param {string} req.query.country - Country code (optional, default 'US')
+ * @param {number} req.query.page - Page number (optional, default 1)
+ * @param {Object} res - Express response object
+ * @param {Function} next - Express next middleware function
+ * @returns {Promise<void>} JSON response with eBay items DTO
+ */
+async function search(req, res, next) {
+  const startTime = Date.now();
+  const reqId = req.id;
+
+  try {
+    // Extract validated { searchClean, oemNumbers, country, page }
+    const { searchClean, oemNumbers, country, page } = req.query;
+
+    logger.info({
+      reqId,
+      searchCleanLength: searchClean.length,
+      oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
+      country,
+      page
+    }, 'ebay-controller:search:start');
+
+    // Call EbayService.search(params)
+    const serviceResult = await EbayService.search({
+      searchClean,
+      oemNumbers,
+      country,
+      page
+    });
+
+    // TODO: Replace with actual OpenAIManager.vetResults() call
+    // For now, using mock vetting results
+    const vettedItems = serviceResult.items.map(item => {
+      const mockVettingResult = {
+        isMatch: null, // Stage 2 not integrated yet
+        confidence: null
+      };
+      const matchedOEM = null; // Stage 2 not integrated yet
+      return normalizeEbayItem(item, mockVettingResult, matchedOEM);
+    });
+
+    const controllerTelemetry = createControllerTelemetry(vettedItems, serviceResult.telemetry);
+    const totalLatency = Date.now() - startTime;
+
+    logger.info({
+      reqId,
+      ...controllerTelemetry,
+      total_latency_ms: totalLatency
+    }, 'ebay-controller:search:success');
+
+    res.status(200).json(vettedItems);
+
+  } catch (error) {
+    const totalLatency = Date.now() - startTime;
+
+    logger.error({
+      reqId,
+      error: error.message,
+      code: error.code,
+      total_latency_ms: totalLatency
+    }, 'ebay-controller:search:error');
+
+    next(error);
+  }
+}
+
+/**
+ * Get eBay product details
+ * @param {Object} req - Express request object
+ * @param {Object} req.query - Validated query parameters
+ * @param {string} req.query.itemId - eBay item ID (required)
+ * @param {string} req.query.country - Country code (optional, default 'US')
+ * @param {Object} res - Express response object
+ * @param {Function} next - Express next middleware function
+ * @returns {Promise<void>} JSON response with eBay item details DTO
+ */
+async function details(req, res, next) {
+  // TODO Phase 5: Implement eBay details - ONLY if frontend usage confirmed
+  // Note: Mark as TODO until frontend usage audit complete
+  res.status(501).json({ 
+    error: 'eBay details endpoint pending frontend usage confirmation',
+    code: 'NOT_IMPLEMENTED',
+    details: {
+      reason: 'pending_usage_confirmation',
+      service: 'ebay'
+    }
+  });
+}
+
+/**
+ * eBay API health check
+ * @param {Object} req - Express request object
+ * @param {Object} res - Express response object
+ * @param {Function} next - Express next middleware function
+ * @returns {Promise<void>} JSON response with health status
+ */
+async function health(req, res, next) {
+  try {
+    const healthResult = await EbayService.health();
+    
+    const statusCode = healthResult.status === 'healthy' ? 200 : 
+                      healthResult.status === 'degraded' ? 200 : 503;
+    
+    res.status(statusCode).json(healthResult);
+  } catch (error) {
+    logger.error({
+      error: error.message,
+      code: error.code
+    }, 'ebay-controller:health:error');
+    
+    next(error);
+  }
+}
+
+/**
+ * Normalize eBay item to unified DTO format
+ * @param {Object} item - Raw eBay item
+ * @param {Object} vettingResult - OpenAI Stage 2 result
+ * @param {string|null} matchedOEM - Matched OEM number
+ * @returns {Object} Normalized item DTO
+ */
+function normalizeEbayItem(item, vettingResult = {}, matchedOEM = null) {
+  // Parse price information with eBay-specific fields
+  const priceInfo = parsePrice(item.price || item.currentPrice || item.buyItNowPrice || {
+    amount: item.price?.value || item.currentPrice?.value,
+    currency: item.price?.currency || item.currency,
+    display: item.priceDisplay || item.convertedCurrentPrice?.value
+  });
+
+  const result = {
+    title: item.title || item.itemTitle || item.listingTitle || null,
+    priceValue: priceInfo.priceValue,
+    currency: priceInfo.currency || item.currency || null,
+    image: item.galleryURL || item.pictureURLLarge || item.image || null,
+    link: item.viewItemURL || item.itemURL || item.link || null,
+    source: 'ebay',
+    matchedOEM: matchedOEM || null,
+    isMatch: vettingResult.isMatch || null,
+    confidence: vettingResult.confidence || null,
+    // Optional fields - explicitly null if not available
+    priceDisplay: priceInfo.priceDisplay || null,
+    sellerName: item.sellerUserName || item.seller || item.sellerInfo?.userName || null,
+    sellerRating: parseRating(item.sellerFeedbackScore || item.sellerInfo?.feedbackScore) || null,
+    condition: normalizeCondition(item.conditionDisplayName || item.condition) || null,
+    shippingCost: null,
+    deliveryEstimate: item.deliveryEstimate || (item.handlingTime ? `${item.handlingTime} days handling time` : null)
+  };
+
+  // Only override shippingCost if we can parse it successfully
+  if (item.shippingCost || item.shippingInfo?.shippingCost) {
+    const shippingInfo = parsePrice(item.shippingCost || item.shippingInfo?.shippingCost);
+    if (shippingInfo.priceValue !== null) {
+      result.shippingCost = shippingInfo.priceValue;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Get confidence bucket for telemetry
+ * @param {number} confidence - Confidence score 0.0-1.0
+ * @returns {string} Confidence bucket
+ */
+function getConfidenceBucket(confidence) {
+  if (confidence === null || confidence === undefined) return 'unknown';
+  if (confidence >= 0.8) return 'high';
+  if (confidence >= 0.6) return 'medium';
+  if (confidence >= 0.4) return 'low';
+  return 'very_low';
+}
+
+/**
+ * Create controller telemetry
+ * @param {Array} items - Normalized items
+ * @param {Object} serviceTelemetry - Service telemetry
+ * @returns {Object} Controller telemetry
+ */
+function createControllerTelemetry(items, serviceTelemetry) {
+  const matches = items.filter(item => item.isMatch === true).length;
+  const avgConfidence = items
+    .filter(item => item.confidence !== null)
+    .reduce((sum, item, _, arr) => sum + item.confidence / arr.length, 0) || null;
+
+  return {
+    items_total: items.length,
+    items_matched: matches,
+    match_rate: items.length > 0 ? matches / items.length : 0,
+    avg_confidence: avgConfidence,
+    confidence_bucket: getConfidenceBucket(avgConfidence),
+    service_latency_ms: serviceTelemetry.latencyMs
+  };
+}
+
+module.exports = {
+  search,
+  details,
+  health
+};
