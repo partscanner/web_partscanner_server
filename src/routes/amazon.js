@@ -1,5 +1,5 @@
 // src/routes/amazon.js
-const express = require("express");
+import express from "express";
 const router = express.Router();
 
 // En Node 18+ fetch está disponible globalmente.
@@ -125,4 +125,4 @@ router.get("/details", async (req, res) => {
   }
 });
 
-module.exports = router;
+export default router;

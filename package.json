@@ -2,7 +2,7 @@
   "name": "auto-backend",
   "version": "1.0.0",
   "main": "src/server.js",
-  "type": "commonjs",
+  "type": "module",
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js"
@@ -14,7 +14,8 @@
     "helmet": "^7.1.0",
     "morgan": "^1.10.0",
     "node-fetch": "^2.6.9",
-    "openai": "^5.20.2"
+    "openai": "^5.20.2",
+    "pino": "^9.10.0"
   },
   "devDependencies": {
     "nodemon": "^3.0.2"

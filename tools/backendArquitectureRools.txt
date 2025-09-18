@@ -1,0 +1,179 @@
+# backendArquitectureRules
+
+Purpose
+
+* This file defines the non-negotiable architecture rules for the carParts backend (Node.js + Express). Cursor, reviewers, and contributors must adhere to these rules in every change.
+
+Core Principles
+
+1. Single Responsibility at every layer (Routes → Controllers → Managers → Services → Integrations → Utils).
+2. Separation of Concerns: business decisions live in Managers, IO lives in Services/Integrations, HTTP lives in Controllers/Routes.
+3. Deterministic Contracts: inputs/outputs are stable, validated at the edges, and versioned if changed.
+4. Fail Fast, Fail Loud: strict validation, explicit errors, consistent error codes.
+5. Observability First: structured logs, metrics, and traceable request IDs.
+6. Environment-Driven Behavior: feature flags control external calls, mocks, and strategies.
+7. Security by Default: never log secrets/PII, sanitize all inputs, and bound all external calls.
+
+High-Level Layer Responsibilities
+
+* Routes (HTTP mapping only)
+
+  * Define endpoints and HTTP verbs.
+  * Attach validation middleware (schemas) and call a single Controller method.
+  * No business logic, no external calls, no try/catch (use async wrapper).
+
+* Controllers (request orchestration)
+
+  * Orchestrate a single use case per handler.
+  * Translate validated HTTP input into domain input.
+  * Call exactly one Manager (preferred) or Service façade.
+  * Choose HTTP status codes and return a normalized response shape.
+  * Never build prompts or call external APIs directly.
+
+* Managers (domain intelligence & policy)
+
+  * Own business decisions, strategies, guardrails, and post-processing.
+  * For the OEM flow, the OpenAIManager decides: prompt strategy, response schema, guardrails, confidence thresholds, fallbacks, caching policy, and whether to call OpenAI at all.
+  * Managers may call Services and Integrations to fetch data, but must not perform raw HTTP themselves.
+  * Managers must be deterministic and reproducible under the same flags and inputs.
+
+* Services (IO execution only)
+
+  * Single purpose: perform IO to a single external system (OpenAI, DataGov, Amazon, eBay, Temu) using payloads already prepared by Managers.
+  * Implement timeouts, retries with backoff where safe, and expose typed (documented) errors.
+  * No prompt building, no business rules, no response ranking/deduplication.
+
+* Integrations (thin API clients)
+
+  * Thin adapters for external APIs (REST/SDK). Construct URLs/headers and return raw JSON (or a minimal normalized form) without domain rules.
+  * Do not cache or decide business policy.
+
+* Prompts (pure helpers)
+
+  * Pure functions that build strings/objects used by Managers. No IO, no state, no environment reads.
+
+* Schemas (validation at the edges)
+
+  * Validate all HTTP inputs (body/query/params) in routes.
+  * Services assume inputs are valid and do not re-validate.
+
+* Utils
+
+  * Stateless, deterministic helpers (string normalization, regex for OEM format, Hebrew detection). No IO, no environment usage.
+
+Request Lifecycle (OEM Extraction Example)
+
+1. Route receives POST /api/oem/extract and validates payload.
+2. Controller calls OpenAIManager.extractOEMDecision(input).
+3. OpenAIManager chooses strategy, builds prompt & JSON schema, checks feature flags, consults cache, and calls OpenAIService.execute(payload) if enabled.
+4. OpenAIManager post-processes (OEM cleanup, dedupe, confidence scoring, guardrails), writes cache, and returns a normalized DTO.
+5. Controller maps to HTTP 200 (or appropriate 4xx/5xx via centralized error handler).
+
+OpenAI Manager–First Rules (Critical)
+
+* The OpenAIManager owns: strategy selection, prompt/schema construction, guardrails, post-processing, caching, and fallbacks.
+* OpenAIService is transport-only: it executes the prepared payload against the API and returns the raw response (with timeout/retries/CB).
+* Controllers and Routes must never:
+
+  * Build prompts,
+  * Call OpenAI directly, or
+  * Implement guardrails.
+
+Feature Flags & Environment Rules
+
+* OPENAI\_ENABLED: when false, OpenAIManager must not call the API and must return a deterministic fallback (mock or “insufficient grounding”).
+* OPENAI\_MODE: live | mock | recorded. Controls how OpenAIManager obtains responses.
+* OPENAI\_MODEL, OPENAI\_TIMEOUT\_MS, OPENAI\_RETRIES, OPENAI\_CIRCUIT\_\*: configure OpenAIService transport only.
+* USE\_WEB\_SEARCH (if applicable): gate any supplementary web search.
+
+Error Handling & Codes
+
+* All controlled failures throw AppError with (status, code, details). Examples: BAD\_REQUEST, VALIDATION\_ERROR, OPENAI\_ERROR, UPSTREAM\_ERROR, NOT\_FOUND.
+* The global error handler converts AppError to consistent JSON responses.
+* Never leak upstream payloads or secrets in error messages.
+
+Logging & Observability
+
+* Log at boundaries and decisions (controller start/end, manager strategy chosen, service latencies, cache hits/misses) using structured logs.
+* Include correlation/request IDs.
+* No PII in logs. Do not log OpenAI prompts verbatim in production—hash if needed.
+
+Caching Policy
+
+* Vehicle resolution by license: short-lived cache keyed by license.
+* OEM extraction: cache by (model, subModel, year, engine?, vin?, userQuery) for a short TTL to reduce costs.
+* Marketplace search: cache OEM-based lookups briefly.
+* Cache must be invalidated on environment changes or model/prompt version bumps.
+
+Performance & Resilience
+
+* Timeouts for all external calls (OpenAI/DataGov/Marketplaces).
+* Retries with exponential backoff only for idempotent calls.
+* Circuit breaker in Services to protect the system from cascading failures.
+* Parallelize marketplace calls; cap concurrency.
+
+Security Rules
+
+* Never log secrets, tokens, or personal identifiers.
+* Sanitize all external inputs (even after validation) when building prompts.
+* Strict CORS and Helmet defaults.
+* Fail closed on env validation (process must not start with invalid env).
+
+Contract & DTO Discipline
+
+* Define and keep stable the DTOs returned by Managers to Controllers.
+* Any breaking change must be versioned (v1 → v2) and gated by feature flags.
+* Controllers translate DTOs into stable HTTP responses for the frontend.
+
+Testing Strategy
+
+* Unit tests for Managers with mocked Services/Integrations (focus: strategy, guardrails, post-processing).
+* Unit tests for Services with HTTP mocks (focus: timeouts, retries, error mapping, CB behavior).
+* Contract tests for Controllers (schema validation + response shapes).
+* Golden tests for prompts if applicable (snapshot under deterministic inputs).
+
+Naming & Structure Conventions
+
+* Files and folders are singular by role (Controller, Service, Manager).
+* One public method per controller action; fat managers, thin controllers.
+* Prompts named by use case (oemPrompt), functions by action (buildUserMessage, buildSystemMessage).
+
+Marketplace Aggregation Rules
+
+* Prefer OEM-exact matches over keyword matches.
+* Rank results by: (1) OEM exactness, (2) vehicle compatibility, (3) seller reputation, (4) price.
+* Normalize currency metadata; never guess taxes.
+
+Internationalization
+
+* Do not translate OEM. Normalize English search terms when needed.
+* Hebrew detection is allowed for input sanitation only; prompt remains deterministic and documented.
+
+Change Management
+
+* Every change to prompts, schemas, or manager strategy must:
+
+  * Document the version bump,
+  * Update feature flags if required, and
+  * Include a migration note for caches and tests.
+
+Out of Scope for Each Layer (Don’ts)
+
+* Routes/Controllers: no prompt building, no API credentials, no business rules.
+* Managers: no raw HTTP calls, no Express concerns, no schema validation of HTTP.
+* Services: no guardrails, no confidence thresholds, no ranking/deduplication.
+* Integrations: no caching, no business interpretation, no retries beyond transport policy.
+* Prompts: no environment reads, no IO.
+
+Acceptance Checklist (Cursor must enforce)
+
+* Does the change keep responsibilities aligned with this file?
+* Are new endpoints validated at the route level and using a Controller → Manager → Service flow?
+* Does OpenAIManager remain the single place for OEM strategy/guardrails?
+* Are timeouts/retries/CB configured in Services only?
+* Are logs structured and free of PII/secrets?
+* Are DTOs stable and documented?
+* Are caches keyed and TTL’d per these rules?
+
+This document is authoritative. 
+If a trade-off forces a deviation, add a short “Architecture Decision Record” (ADR) describing why and how long the exception will live.

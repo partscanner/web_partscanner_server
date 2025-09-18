@@ -1,5 +1,5 @@
 // src/routes/ebay.js
-const express = require('express');
+import express from 'express';
 const router = express.Router();
 
 const EBAY_HOST = process.env.EBAY_RAPIDAPI_HOST;
@@ -86,4 +86,4 @@ router.get('/details', async (req, res) => {
   }
 });
 
-module.exports = router;
+export default router;

@@ -1,5 +1,5 @@
 // src/routes/temu.js
-const express = require('express');
+import express from 'express';
 const router = express.Router();
 
 const TEMU_HOST = process.env.TEMU_RAPIDAPI_HOST;
@@ -81,4 +81,4 @@ router.get('/details', async (req, res) => {
   }
 });
 
-module.exports = router;
+export default router;
