@@ -25,3 +25,9 @@ coverage/
 
 # test artifacts
 nock-recordings/
+
+# ephemeral phase docs
+PHASE*.md
+Phase*.md
+*-PHASE*.md
+PHASE*-CHANGELOG.md
