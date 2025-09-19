@@ -68,7 +68,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
 
   // Check MARKET_TEMU_ENABLED flag
   if (!temuConfig.enabled) {
-    throw AppError.serviceUnavailable('Temu marketplace is currently disabled', {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Temu marketplace is currently disabled', {
       service: 'temu',
       reason: 'disabled_by_config'
     });
@@ -125,21 +125,21 @@ async function search({ searchClean, oemNumbers, country, page }) {
 
     // Map HTTP errors to AppError (timeout, 5xx, 4xx, circuit breaker)
     if (error.code === 'CIRCUIT_BREAKER_OPEN') {
-      throw AppError.serviceUnavailable('Temu API circuit breaker is open', {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Temu API circuit breaker is open', {
         service: 'temu',
         reason: 'circuit_breaker_open'
       });
     }
 
     if (error.message.includes('timeout')) {
-      throw AppError.upstreamError('Temu API request timeout', {
+      throw new AppError('UPSTREAM_ERROR', 503, 'Temu API request timeout', {
         service: 'temu',
         reason: 'timeout'
       });
     }
 
     if (error.status >= 500) {
-      throw AppError.upstreamError('Temu API server error', {
+      throw new AppError('UPSTREAM_ERROR', 500, 'Temu API server error', {
         service: 'temu',
         status: error.status,
         reason: 'server_error'
@@ -147,7 +147,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
     }
 
     if (error.status === 429) {
-      throw AppError.upstreamError('Temu API rate limit exceeded', {
+      throw new AppError('UPSTREAM_ERROR', 429, 'Temu API rate limit exceeded', {
         service: 'temu',
         status: error.status,
         reason: 'rate_limit'
@@ -155,7 +155,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
     }
 
     if (error.status >= 400 && error.status < 500) {
-      throw AppError.badRequest('Temu API client error', {
+      throw new AppError('BAD_REQUEST', 400, 'Temu API client error', {
         service: 'temu',
         status: error.status,
         reason: 'client_error'
@@ -163,7 +163,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
     }
 
     // Unknown error
-    throw AppError.upstreamError('Temu API error', {
+    throw new AppError('UPSTREAM_ERROR', 503, 'Temu API error', {
       service: 'temu',
       error: error.message,
       reason: 'unknown_error'
@@ -185,7 +185,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
 async function details({ itemId, country }) {
   // TODO Phase 5: Implement Temu details - ONLY if frontend usage confirmed
   // Note: Mark as TODO until frontend usage audit complete
-  throw AppError.notImplemented('Temu details endpoint pending frontend usage confirmation', {
+  throw new AppError('NOT_IMPLEMENTED', 501, 'Temu details endpoint pending frontend usage confirmation', {
     service: 'temu',
     reason: 'pending_usage_confirmation'
   });

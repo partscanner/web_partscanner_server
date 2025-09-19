@@ -5,6 +5,10 @@
  * @jest-environment node
  */
 
+// Set up environment before any imports
+process.env.OPENAI_API_KEY = 'sk-test-key-12345';
+process.env.OPENAI_MODE = 'live';
+
 const nock = require('nock');
 const { AppError } = require('../../src/errors/AppError');
 

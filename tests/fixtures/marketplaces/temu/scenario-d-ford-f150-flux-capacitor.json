@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Flux Capacitor Replica LED Light Movie Prop Decoration",
+    "priceValue": 89.99,
+    "currency": "USD",
+    "priceDisplay": "$89.99",
+    "image": "https://example.com/flux-led-temu.jpg",
+    "link": "https://temu.com/goods/234567890123456789",
+    "source": "temu",
+    "sellerName": "Sci-Fi Props",
+    "sellerRating": 4.2,
+    "condition": "new",
+    "shippingCost": 0,
+    "deliveryEstimate": "12-22 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Ford F-150 Engine Control Unit ECU 2009-2014",
+    "priceValue": 185.00,
+    "currency": "USD",
+    "priceDisplay": "$185.00",
+    "image": "https://example.com/ford-ecu-temu.jpg",
+    "link": "https://temu.com/goods/345678901234567890",
+    "source": "temu",
+    "sellerName": "Ford Electronics",
+    "sellerRating": 4.4,
+    "condition": "new",
+    "shippingCost": 15.99,
+    "deliveryEstimate": "8-16 business days",
+    "category": "ambiguous"
+  },
+  {
+    "title": "Time Machine DeLorean Model Car Kit Assembly Toy Building",
+    "priceValue": 35.99,
+    "currency": "USD",
+    "priceDisplay": "$35.99",
+    "image": "https://example.com/delorean-kit-temu.jpg",
+    "link": "https://temu.com/goods/456789012345678901",
+    "source": "temu",
+    "sellerName": "Model Kits Store",
+    "sellerRating": 4.1,
+    "condition": "new",
+    "shippingCost": 5.99,
+    "deliveryEstimate": "16-30 business days",
+    "category": "toy"
+  }
+]

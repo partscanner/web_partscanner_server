@@ -48,7 +48,7 @@ function errorHandler(err, req, res, next) {
 
   // Handle Zod validation errors
   if (err.name === 'ZodError') {
-    const validationError = AppError.validationError('Invalid request parameters', {
+    const validationError = new AppError('VALIDATION_ERROR', 400, 'Invalid request parameters', {
       errors: err.errors.map(e => ({
         field: e.path.join('.'),
         message: e.message,

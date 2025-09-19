@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Back to the Future Flux Capacitor Replica Prop Decoration",
+    "priceValue": 199.99,
+    "currency": "USD",
+    "priceDisplay": "$199.99",
+    "image": "https://example.com/flux-capacitor-prop.jpg",
+    "link": "https://amazon.com/dp/B010FLUXPROP",
+    "source": "amazon",
+    "sellerName": "Movie Props Store",
+    "sellerRating": 4.5,
+    "condition": "new",
+    "shippingCost": 19.99,
+    "deliveryEstimate": "5-7 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Ford F-150 Engine Management Module Various Years",
+    "priceValue": 125.00,
+    "currency": "USD",
+    "priceDisplay": "$125.00",
+    "image": "https://example.com/ford-ecm.jpg",
+    "link": "https://amazon.com/dp/B011FORDECM",
+    "source": "amazon",
+    "sellerName": "Ford Parts Plus",
+    "sellerRating": 4.3,
+    "condition": "new",
+    "shippingCost": 12.50,
+    "deliveryEstimate": "4-6 business days",
+    "category": "ambiguous"
+  },
+  {
+    "title": "Universal Time Circuit Board LED Display Keychain Toy",
+    "priceValue": 8.99,
+    "currency": "USD",
+    "priceDisplay": "$8.99",
+    "image": "https://example.com/led-keychain.jpg",
+    "link": "https://amazon.com/dp/B012LEDKEY",
+    "source": "amazon",
+    "sellerName": "Gadget World",
+    "sellerRating": 3.8,
+    "condition": "new", 
+    "shippingCost": 3.99,
+    "deliveryEstimate": "7-10 business days",
+    "category": "toy"
+  }
+]

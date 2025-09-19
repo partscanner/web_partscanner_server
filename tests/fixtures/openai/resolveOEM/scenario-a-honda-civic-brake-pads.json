@@ -1,0 +1,37 @@
+{
+  "input": {
+    "vehicle": {
+      "make": "Honda",
+      "model": "Civic", 
+      "year": 2018,
+      "engine": "1.5L Turbo"
+    },
+    "userQuery": "brake pads front",
+    "locale": "en-US"
+  },
+  "expected_output": {
+    "partNumber": "45022-S9A-000",
+    "cleanSearch": "Honda Civic 2018 brake pads OEM 45022-S9A-000",
+    "translated": "",
+    "confidence": 0.92
+  },
+  "with_vin": {
+    "input": {
+      "vehicle": {
+        "make": "Honda",
+        "model": "Civic", 
+        "year": 2018,
+        "engine": "1.5L Turbo",
+        "vin": "1HGBH41JXMN123456"
+      },
+      "userQuery": "brake pads front",
+      "locale": "en-US"
+    },
+    "expected_output": {
+      "partNumber": "45022-S9A-000",
+      "cleanSearch": "Honda Civic 2018 brake pads OEM 45022-S9A-000",
+      "translated": "",
+      "confidence": 0.95
+    }
+  }
+}

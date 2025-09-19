@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Honda Civic 2018 Front Brake Pads 45022-S9A-000 Genuine OEM",
+    "priceValue": 82.50,
+    "currency": "USD",
+    "priceDisplay": "$82.50",
+    "image": "https://example.com/honda-brake-ebay.jpg",
+    "link": "https://ebay.com/itm/123456789",
+    "source": "ebay",
+    "sellerName": "honda_parts_official",
+    "sellerRating": 99.2,
+    "condition": "new",
+    "shippingCost": 7.95,
+    "deliveryEstimate": "3-5 business days",
+    "category": "good"
+  },
+  {
+    "title": "Hot Wheels Honda Civic Model Car Collectible Toy Scale 1:64",
+    "priceValue": 4.99,
+    "currency": "USD",
+    "priceDisplay": "$4.99", 
+    "image": "https://example.com/hotwheels-civic.jpg",
+    "link": "https://ebay.com/itm/234567890",
+    "source": "ebay",
+    "sellerName": "toy_collector_pro",
+    "sellerRating": 98.7,
+    "condition": "new",
+    "shippingCost": 2.99,
+    "deliveryEstimate": "7-14 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Aftermarket Brake Pads Set Front Honda Civic 2017-2019",
+    "priceValue": 28.95,
+    "currency": "USD",
+    "priceDisplay": "$28.95",
+    "image": "https://example.com/aftermarket-pads.jpg",
+    "link": "https://ebay.com/itm/345678901",
+    "source": "ebay",
+    "sellerName": "discount_auto_parts",
+    "sellerRating": 94.1,
+    "condition": "new",
+    "shippingCost": 9.99,
+    "deliveryEstimate": "5-8 business days",
+    "category": "ambiguous"
+  }
+]

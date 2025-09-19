@@ -68,7 +68,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
 
   // Check MARKET_EBAY_ENABLED flag
   if (!ebayConfig.enabled) {
-    throw AppError.serviceUnavailable('eBay marketplace is currently disabled', {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay marketplace is currently disabled', {
       service: 'ebay',
       reason: 'disabled_by_config'
     });
@@ -125,21 +125,21 @@ async function search({ searchClean, oemNumbers, country, page }) {
 
     // Map HTTP errors to AppError (timeout, 5xx, 4xx, circuit breaker)
     if (error.code === 'CIRCUIT_BREAKER_OPEN') {
-      throw AppError.serviceUnavailable('eBay API circuit breaker is open', {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay API circuit breaker is open', {
         service: 'ebay',
         reason: 'circuit_breaker_open'
       });
     }
 
     if (error.message.includes('timeout')) {
-      throw AppError.upstreamError('eBay API request timeout', {
+      throw new AppError('UPSTREAM_ERROR', 503, 'eBay API request timeout', {
         service: 'ebay',
         reason: 'timeout'
       });
     }
 
     if (error.status >= 500) {
-      throw AppError.upstreamError('eBay API server error', {
+      throw new AppError('UPSTREAM_ERROR', 500, 'eBay API server error', {
         service: 'ebay',
         status: error.status,
         reason: 'server_error'
@@ -147,7 +147,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
     }
 
     if (error.status === 429) {
-      throw AppError.upstreamError('eBay API rate limit exceeded', {
+      throw new AppError('UPSTREAM_ERROR', 429, 'eBay API rate limit exceeded', {
         service: 'ebay',
         status: error.status,
         reason: 'rate_limit'
@@ -155,7 +155,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
     }
 
     if (error.status >= 400 && error.status < 500) {
-      throw AppError.badRequest('eBay API client error', {
+      throw new AppError('BAD_REQUEST', 400, 'eBay API client error', {
         service: 'ebay',
         status: error.status,
         reason: 'client_error'
@@ -163,7 +163,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
     }
 
     // Unknown error
-    throw AppError.upstreamError('eBay API error', {
+    throw new AppError('UPSTREAM_ERROR', 503, 'eBay API error', {
       service: 'ebay',
       error: error.message,
       reason: 'unknown_error'
@@ -185,7 +185,7 @@ async function search({ searchClean, oemNumbers, country, page }) {
 async function details({ itemId, country }) {
   // TODO Phase 5: Implement eBay details - ONLY if frontend usage confirmed
   // Note: Mark as TODO until frontend usage audit complete
-  throw AppError.notImplemented('eBay details endpoint pending frontend usage confirmation', {
+  throw new AppError('NOT_IMPLEMENTED', 501, 'eBay details endpoint pending frontend usage confirmation', {
     service: 'ebay',
     reason: 'pending_usage_confirmation'
   });

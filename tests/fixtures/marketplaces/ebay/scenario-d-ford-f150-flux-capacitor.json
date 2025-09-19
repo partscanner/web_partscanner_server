@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Back to Future Flux Capacitor Movie Prop Replica Decoration",
+    "priceValue": 175.00,
+    "currency": "USD",
+    "priceDisplay": "$175.00",
+    "image": "https://example.com/flux-prop-ebay.jpg",
+    "link": "https://ebay.com/itm/012345678",
+    "source": "ebay",
+    "sellerName": "movie_memorabilia_shop",
+    "sellerRating": 98.1,
+    "condition": "new",
+    "shippingCost": 25.00,
+    "deliveryEstimate": "5-10 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Ford F-150 PCM ECM Engine Control Module 2008-2012",
+    "priceValue": 195.50,
+    "currency": "USD",
+    "priceDisplay": "$195.50",
+    "image": "https://example.com/ford-pcm-ebay.jpg",
+    "link": "https://ebay.com/itm/123456789",
+    "source": "ebay",
+    "sellerName": "ford_oem_electronics",
+    "sellerRating": 97.9,
+    "condition": "refurbished",
+    "shippingCost": 15.95,
+    "deliveryEstimate": "3-5 business days",
+    "category": "ambiguous"
+  },
+  {
+    "title": "DeLorean Time Machine Model Kit Toy LEGO Compatible Bricks",
+    "priceValue": 29.99,
+    "currency": "USD",
+    "priceDisplay": "$29.99",
+    "image": "https://example.com/delorean-kit.jpg",
+    "link": "https://ebay.com/itm/234567890",
+    "source": "ebay",
+    "sellerName": "brick_builders_plus",
+    "sellerRating": 94.7,
+    "condition": "new",
+    "shippingCost": 7.50,
+    "deliveryEstimate": "6-9 business days",
+    "category": "toy"
+  }
+]

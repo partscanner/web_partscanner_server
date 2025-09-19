@@ -181,7 +181,7 @@ describe('Amazon Controller Contract Tests', () => {
       
       // Mock service to throw disabled error (simulating real behavior)
       const serviceSpy = jest.spyOn(AmazonService, 'search').mockRejectedValue(
-        AppError.serviceUnavailable('Amazon API is disabled', { 
+        new AppError('SERVICE_UNAVAILABLE', 503, 'Amazon API is disabled', { 
           service: 'amazon',
           reason: 'MARKET_AMAZON_ENABLED=false' 
         })
@@ -196,8 +196,8 @@ describe('Amazon Controller Contract Tests', () => {
         // Assert
         expect(response.status).toBe(503);
         expect(response.body).toHaveProperty('error');
-        expect(response.body).toHaveProperty('code', 'SERVICE_UNAVAILABLE');
-        expect(response.body.error).toContain('disabled');
+        expect(response.body.error).toHaveProperty('code', 'SERVICE_UNAVAILABLE');
+        expect(response.body.error.message).toContain('disabled');
         
         // Verify service was called but failed due to disabled flag
         expect(serviceSpy).toHaveBeenCalledWith({

@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Genuine Honda Brake Pads Front 45022-S9A-000 for Civic 2018-2021",
+    "priceValue": 89.99,
+    "currency": "USD",
+    "priceDisplay": "$89.99",
+    "image": "https://example.com/honda-brake-pads-genuine.jpg",
+    "link": "https://amazon.com/dp/B001GENUINE",
+    "source": "amazon",
+    "sellerName": "Honda OEM Parts",
+    "sellerRating": 4.9,
+    "condition": "new",
+    "shippingCost": 0,
+    "deliveryEstimate": "2-3 business days",
+    "category": "good"
+  },
+  {
+    "title": "1:18 Scale Model Honda Civic Toy Car with Brake Detail דגם רכב",
+    "priceValue": 15.99,
+    "currency": "USD", 
+    "priceDisplay": "$15.99",
+    "image": "https://example.com/honda-toy-model.jpg",
+    "link": "https://amazon.com/dp/B002TOYMODEL",
+    "source": "amazon",
+    "sellerName": "Toy Models Inc",
+    "sellerRating": 4.2,
+    "condition": "new",
+    "shippingCost": 5.99,
+    "deliveryEstimate": "5-7 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Universal Brake Pads Compatible with Various Honda Models",
+    "priceValue": 35.50,
+    "currency": "USD",
+    "priceDisplay": "$35.50", 
+    "image": "https://example.com/universal-brake-pads.jpg",
+    "link": "https://amazon.com/dp/B003UNIVERSAL",
+    "source": "amazon",
+    "sellerName": "Auto Parts Supply",
+    "sellerRating": 4.1,
+    "condition": "new",
+    "shippingCost": 8.99,
+    "deliveryEstimate": "3-5 business days",
+    "category": "ambiguous"
+  }
+]

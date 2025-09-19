@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Toyota Corolla Alternator 27060-0T020 2016-2018 High Quality",
+    "priceValue": 159.99,
+    "currency": "USD",
+    "priceDisplay": "$159.99",
+    "image": "https://example.com/toyota-alt-temu.jpg",
+    "link": "https://temu.com/goods/901234567890123456",
+    "source": "temu",
+    "sellerName": "Toyota Parts Center",
+    "sellerRating": 4.5,
+    "condition": "new",
+    "shippingCost": 0,
+    "deliveryEstimate": "9-17 business days",
+    "category": "good"
+  },
+  {
+    "title": "Mini Toyota Corolla Car Model Desktop Decoration Toy",
+    "priceValue": 8.99,
+    "currency": "USD",
+    "priceDisplay": "$8.99",
+    "image": "https://example.com/mini-corolla-temu.jpg",
+    "link": "https://temu.com/goods/012345678901234567",
+    "source": "temu",
+    "sellerName": "Miniature World",
+    "sellerRating": 4.0,
+    "condition": "new",
+    "shippingCost": 2.50,
+    "deliveryEstimate": "14-28 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Car Alternator 12V for Asian Compact Cars 2010-2020",
+    "priceValue": 129.99,
+    "currency": "USD",
+    "priceDisplay": "$129.99",
+    "image": "https://example.com/generic-alt-temu.jpg",
+    "link": "https://temu.com/goods/123456789012345678",
+    "source": "temu",
+    "sellerName": "Electric Parts Hub",
+    "sellerRating": 3.9,
+    "condition": "new",
+    "shippingCost": 12.99,
+    "deliveryEstimate": "11-19 business days",
+    "category": "ambiguous"
+  }
+]

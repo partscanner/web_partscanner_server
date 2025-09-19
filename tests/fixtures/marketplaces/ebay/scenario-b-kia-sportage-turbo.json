@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Kia Sportage Turbo Core 28231-2F000 2017-2019 Original OEM Part",
+    "priceValue": 239.00,
+    "currency": "USD",
+    "priceDisplay": "$239.00",
+    "image": "https://example.com/kia-turbo-ebay.jpg",
+    "link": "https://ebay.com/itm/456789012",
+    "source": "ebay",
+    "sellerName": "kia_genuine_dealer",
+    "sellerRating": 99.8,
+    "condition": "new",
+    "shippingCost": 15.00,
+    "deliveryEstimate": "2-4 business days",
+    "category": "good"
+  },
+  {
+    "title": "Diecast Model Kia Sportage 1:18 Scale Car Replica דגם מכונית",
+    "priceValue": 39.99,
+    "currency": "USD",
+    "priceDisplay": "$39.99",
+    "image": "https://example.com/kia-diecast.jpg",
+    "link": "https://ebay.com/itm/567890123",
+    "source": "ebay",
+    "sellerName": "model_cars_world",
+    "sellerRating": 97.3,
+    "condition": "new",
+    "shippingCost": 8.50,
+    "deliveryEstimate": "10-15 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Performance Turbo Core Upgrade Kit for Kia SUVs",
+    "priceValue": 199.99,
+    "currency": "USD",
+    "priceDisplay": "$199.99",
+    "image": "https://example.com/performance-turbo.jpg",
+    "link": "https://ebay.com/itm/678901234",
+    "source": "ebay",
+    "sellerName": "turbo_performance_plus",
+    "sellerRating": 95.6,
+    "condition": "new",
+    "shippingCost": 22.95,
+    "deliveryEstimate": "4-7 business days",
+    "category": "ambiguous"
+  }
+]

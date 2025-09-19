@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Honda Civic Brake Pad Set Front 45022-S9A-000 OEM Quality",
+    "priceValue": 45.99,
+    "currency": "USD",
+    "priceDisplay": "$45.99",
+    "image": "https://example.com/honda-brake-temu.jpg",
+    "link": "https://temu.com/goods/345678901234567890",
+    "source": "temu",
+    "sellerName": "Honda Parts Store",
+    "sellerRating": 4.6,
+    "condition": "new",
+    "shippingCost": 0,
+    "deliveryEstimate": "7-15 business days",
+    "category": "good"
+  },
+  {
+    "title": "1:32 Honda Civic Alloy Model Car Toy Collection 模型车玩具",
+    "priceValue": 18.99,
+    "currency": "USD",
+    "priceDisplay": "$18.99",
+    "image": "https://example.com/honda-model-temu.jpg",
+    "link": "https://temu.com/goods/456789012345678901",
+    "source": "temu",
+    "sellerName": "Model Car World",
+    "sellerRating": 4.2,
+    "condition": "new",
+    "shippingCost": 2.99,
+    "deliveryEstimate": "10-20 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Car Brake Pads Universal Fit for Japanese Cars",
+    "priceValue": 22.50,
+    "currency": "USD",
+    "priceDisplay": "$22.50",
+    "image": "https://example.com/universal-brake-temu.jpg",
+    "link": "https://temu.com/goods/567890123456789012",
+    "source": "temu",
+    "sellerName": "Auto Parts Direct",
+    "sellerRating": 4.0,
+    "condition": "new",
+    "shippingCost": 4.99,
+    "deliveryEstimate": "12-18 business days",
+    "category": "ambiguous"
+  }
+]

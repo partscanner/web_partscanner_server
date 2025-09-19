@@ -15,10 +15,10 @@
 
 const amazonItems = require('../fixtures/amazon.items.json');
 const vehicleSamples = require('../fixtures/vehicle.sample.json');
-const { 
-  buildResultVettingSystemMessage,
-  buildResultVettingUserMessage,
-  buildBatchVettingUserMessage 
+const {
+  buildSystem,
+  buildUser,
+  buildBatchUser 
 } = require('../../src/prompts/resultVettingPrompt');
 
 // NOTE: OpenAIManager is not yet implemented, so these tests prepare for future integration
@@ -45,7 +45,7 @@ describe('OpenAI Manager - Result Vetting (Stage 2)', () => {
       };
       
       // Act  
-      const systemMessage = buildResultVettingSystemMessage(context);
+      const systemMessage = buildSystem(context);
       
       // Assert
       // TODO: Assert system message includes vehicle context
@@ -63,7 +63,7 @@ describe('OpenAI Manager - Result Vetting (Stage 2)', () => {
       const vehicle = { make: 'Honda', model: 'Civic', year: '2003' };
       
       // Act
-      const userMessage = buildResultVettingUserMessage({
+      const userMessage = buildUser({
         vehicle,
         searchClean: 'brake pads honda civic',
         item
@@ -84,7 +84,7 @@ describe('OpenAI Manager - Result Vetting (Stage 2)', () => {
       const vehicle = vehicleSamples.minimal_vehicle;
       
       // Act
-      const batchMessage = buildBatchVettingUserMessage({
+      const batchMessage = buildBatchUser({
         vehicle,
         searchClean: 'brake pads honda civic', 
         items

@@ -165,7 +165,7 @@ describe('eBay Controller Contract Tests', () => {
       
       // Mock service to throw disabled error (simulating real behavior)
       const serviceSpy = jest.spyOn(EbayService, 'search').mockRejectedValue(
-        AppError.serviceUnavailable('eBay API is disabled', { 
+        new AppError('SERVICE_UNAVAILABLE', 503, 'eBay API is disabled', { 
           service: 'ebay',
           reason: 'MARKET_EBAY_ENABLED=false' 
         })
@@ -180,8 +180,8 @@ describe('eBay Controller Contract Tests', () => {
         // Assert
         expect(response.status).toBe(503);
         expect(response.body).toHaveProperty('error');
-        expect(response.body).toHaveProperty('code', 'SERVICE_UNAVAILABLE');
-        expect(response.body.error).toContain('disabled');
+        expect(response.body.error).toHaveProperty('code', 'SERVICE_UNAVAILABLE');
+        expect(response.body.error.message).toContain('disabled');
         
         // Verify service was called but failed due to disabled flag
         expect(serviceSpy).toHaveBeenCalledWith({

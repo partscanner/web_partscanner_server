@@ -55,9 +55,9 @@ describe('POST /api/oem/extract - E2E Flag Matrix', () => {
         .send(validPayload)
         .expect(200);
 
-      // Verify DTO structure
+      // Verify DTO structure (partNumber is null in mock mode)
       expect(response.body).toMatchObject({
-        partNumber: expect.anything(), // Can be string or null in mock mode
+        partNumber: null, // Always null in mock mode
         cleanSearch: expect.stringContaining('Honda'),
         translated: expect.any(String),
         confidence: expect.any(Number)
@@ -77,9 +77,9 @@ describe('POST /api/oem/extract - E2E Flag Matrix', () => {
         .send(validPayloadWithVin)
         .expect(200);
 
-      // Verify DTO structure is same as without VIN
+      // Verify DTO structure is same as without VIN (partNumber null in mock mode)
       expect(response.body).toMatchObject({
-        partNumber: expect.anything(), // Can be string or null in mock mode
+        partNumber: null, // Always null in mock mode
         cleanSearch: expect.stringContaining('Honda'),
         translated: expect.any(String),
         confidence: expect.any(Number)
@@ -215,7 +215,7 @@ describe('POST /api/oem/extract - E2E Flag Matrix', () => {
       responses.forEach(response => {
         expect(response.status).toBe(200);
         expect(response.body).toMatchObject({
-          partNumber: expect.anything(), // Can be string or null
+          partNumber: null, // Always null in mock mode
           cleanSearch: expect.any(String),
           translated: expect.any(String),
           confidence: expect.any(Number)

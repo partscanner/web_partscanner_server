@@ -1,0 +1,47 @@
+[
+  {
+    "title": "OEM Kia Turbo Core 28231-2F000 Sportage 2017-2020 Genuine Part",
+    "priceValue": 245.00,
+    "currency": "USD",
+    "priceDisplay": "$245.00",
+    "image": "https://example.com/kia-turbo-core.jpg",
+    "link": "https://amazon.com/dp/B004KIATURBO",
+    "source": "amazon",
+    "sellerName": "Kia Genuine Parts",
+    "sellerRating": 4.8,
+    "condition": "new",
+    "shippingCost": 0,
+    "deliveryEstimate": "2-4 business days",
+    "category": "good"
+  },
+  {
+    "title": "RC Remote Control Kia Sportage Model Car Toy 模型車玩具",
+    "priceValue": 49.99,
+    "currency": "USD",
+    "priceDisplay": "$49.99",
+    "image": "https://example.com/kia-toy-rc.jpg", 
+    "link": "https://amazon.com/dp/B005RCMODEL",
+    "source": "amazon",
+    "sellerName": "RC Toys World",
+    "sellerRating": 4.0,
+    "condition": "new",
+    "shippingCost": 12.99,
+    "deliveryEstimate": "7-10 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Turbo Core Compatible with Multiple Kia Models 2015-2020",
+    "priceValue": 189.95,
+    "currency": "USD",
+    "priceDisplay": "$189.95",
+    "image": "https://example.com/generic-turbo.jpg",
+    "link": "https://amazon.com/dp/B006GENERIC",
+    "source": "amazon", 
+    "sellerName": "TurboMax Parts",
+    "sellerRating": 3.9,
+    "condition": "new",
+    "shippingCost": 19.99,
+    "deliveryEstimate": "4-6 business days",
+    "category": "ambiguous"
+  }
+]

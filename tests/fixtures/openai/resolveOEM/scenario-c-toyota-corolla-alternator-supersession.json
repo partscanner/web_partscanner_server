@@ -1,0 +1,38 @@
+{
+  "input": {
+    "vehicle": {
+      "make": "Toyota",
+      "model": "Corolla", 
+      "year": 2016,
+      "engine": "1.8L I4"
+    },
+    "userQuery": "alternator",
+    "locale": "en-US"
+  },
+  "expected_output": {
+    "partNumber": "27060-0T020",
+    "cleanSearch": "Toyota Corolla 2016 alternator OEM 27060-0T020",
+    "translated": "",
+    "confidence": 0.90
+  },
+  "supersession_note": "27060-0T010 is superseded by 27060-0T020",
+  "with_vin": {
+    "input": {
+      "vehicle": {
+        "make": "Toyota",
+        "model": "Corolla", 
+        "year": 2016,
+        "engine": "1.8L I4",
+        "vin": "JTDBU4EE9B9123456"
+      },
+      "userQuery": "alternator",
+      "locale": "en-US"
+    },
+    "expected_output": {
+      "partNumber": "27060-0T020",
+      "cleanSearch": "Toyota Corolla 2016 alternator OEM 27060-0T020",
+      "translated": "",
+      "confidence": 0.94
+    }
+  }
+}

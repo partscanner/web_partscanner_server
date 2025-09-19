@@ -42,7 +42,7 @@ function validate(schema, source = 'query') {
           data: Object.keys(data || {})
         }, 'validation:failed');
         
-        throw AppError.validationError('Invalid request parameters', { errors });
+        throw new AppError('VALIDATION_ERROR', 400, 'Invalid request parameters', { errors });
       }
       
       // Replace request data with parsed/transformed data
@@ -60,7 +60,7 @@ function validate(schema, source = 'query') {
         next(error);
       } else {
         logger.error({ reqId: req.id, error: error.message }, 'validation:error');
-        next(AppError.validationError('Validation failed', { error: error.message }));
+        next(new AppError('VALIDATION_ERROR', 400, 'Validation failed', { error: error.message }));
       }
     }
   };

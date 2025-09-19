@@ -103,9 +103,9 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
   
   // Check if service is enabled
   if (!amazonConfig.enabled) {
-    throw AppError.serviceUnavailable('Amazon API is disabled', { 
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Amazon API is disabled', { 
       service: 'amazon',
-      reason: 'MARKET_AMAZON_ENABLED=false' 
+      reason: 'MARKET_AMAZON_ENABLED=false'
     });
   }
 
@@ -170,21 +170,21 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
 
     // Map different error types to AppError
     if (error.code === 'CIRCUIT_BREAKER_OPEN') {
-      throw AppError.serviceUnavailable('Amazon API circuit breaker is open', {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Amazon API circuit breaker is open', {
         service: 'amazon',
         reason: 'circuit_breaker_open'
       });
     }
     
     if (error.message.includes('timeout')) {
-      throw AppError.upstreamError('Amazon API request timeout', {
+      throw new AppError('UPSTREAM_ERROR', 503, 'Amazon API request timeout', {
         service: 'amazon',
         reason: 'timeout'
       });
     }
 
     if (error.status >= 400 && error.status < 500) {
-      throw AppError.badRequest('Invalid request to Amazon API', {
+      throw new AppError('BAD_REQUEST', 400, 'Invalid request to Amazon API', {
         service: 'amazon',
         status: error.status,
         reason: 'client_error'
@@ -192,7 +192,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     }
 
     if (error.status >= 500) {
-      throw AppError.upstreamError('Amazon API server error', {
+      throw new AppError('UPSTREAM_ERROR', 500, 'Amazon API server error', {
         service: 'amazon',
         status: error.status,
         reason: 'server_error'
@@ -200,7 +200,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     }
 
     // Generic network/unknown errors
-    throw AppError.upstreamError('Amazon API request failed', {
+    throw new AppError('UPSTREAM_ERROR', 503, 'Amazon API request failed', {
       service: 'amazon',
       reason: 'network_error',
       message: error.message
@@ -221,7 +221,7 @@ async function details({ asin, country = 'US' }) {
   
   logger.warn({ asin, country }, 'amazon-service:details:not-implemented');
   
-  throw AppError.serviceUnavailable('Amazon details endpoint not yet implemented', {
+  throw new AppError('SERVICE_UNAVAILABLE', 503, 'Amazon details endpoint not yet implemented', {
     service: 'amazon',
     endpoint: 'details',
     reason: 'not_implemented'

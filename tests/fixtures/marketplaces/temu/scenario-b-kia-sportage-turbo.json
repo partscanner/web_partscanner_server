@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Kia Sportage Turbo Core Assembly 28231-2F000 Original Part",
+    "priceValue": 219.99,
+    "currency": "USD",
+    "priceDisplay": "$219.99",
+    "image": "https://example.com/kia-turbo-temu.jpg",
+    "link": "https://temu.com/goods/678901234567890123",
+    "source": "temu",
+    "sellerName": "Kia OEM Parts",
+    "sellerRating": 4.7,
+    "condition": "new",
+    "shippingCost": 0,
+    "deliveryEstimate": "8-16 business days",
+    "category": "good"
+  },
+  {
+    "title": "Pull Back Kia SUV Model Car Toy Kids Gift 小汽车玩具模型",
+    "priceValue": 12.99,
+    "currency": "USD",
+    "priceDisplay": "$12.99",
+    "image": "https://example.com/kia-toy-temu.jpg",
+    "link": "https://temu.com/goods/789012345678901234",
+    "source": "temu",
+    "sellerName": "Kids Toy Store",
+    "sellerRating": 4.3,
+    "condition": "new",
+    "shippingCost": 1.99,
+    "deliveryEstimate": "15-25 business days",
+    "category": "toy"
+  },
+  {
+    "title": "Turbo Core Replacement for Korean SUVs 2015-2020",
+    "priceValue": 169.50,
+    "currency": "USD",
+    "priceDisplay": "$169.50",
+    "image": "https://example.com/generic-turbo-temu.jpg",
+    "link": "https://temu.com/goods/890123456789012345",
+    "source": "temu",
+    "sellerName": "Turbo Parts Supply",
+    "sellerRating": 4.1,
+    "condition": "new",
+    "shippingCost": 8.99,
+    "deliveryEstimate": "10-18 business days",
+    "category": "ambiguous"
+  }
+]

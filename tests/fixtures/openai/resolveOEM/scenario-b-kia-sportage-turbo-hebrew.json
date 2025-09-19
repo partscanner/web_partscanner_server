@@ -1,0 +1,37 @@
+{
+  "input": {
+    "vehicle": {
+      "make": "Kia",
+      "model": "Sportage", 
+      "year": 2017,
+      "engine": "2.0T"
+    },
+    "userQuery": "טורבו",
+    "locale": "he-IL"
+  },
+  "expected_output": {
+    "partNumber": "28231-2F000",
+    "cleanSearch": "Kia Sportage 2017 turbo core OEM 28231-2F000",
+    "translated": "טורבו — turbo",
+    "confidence": 0.88
+  },
+  "with_vin": {
+    "input": {
+      "vehicle": {
+        "make": "Kia",
+        "model": "Sportage", 
+        "year": 2017,
+        "engine": "2.0T",
+        "vin": "KNAFX4A61F5123456"
+      },
+      "userQuery": "טורבו",
+      "locale": "he-IL"
+    },
+    "expected_output": {
+      "partNumber": "28231-2F000",
+      "cleanSearch": "Kia Sportage 2017 turbo core OEM 28231-2F000",
+      "translated": "טורבו — turbo",
+      "confidence": 0.93
+    }
+  }
+}

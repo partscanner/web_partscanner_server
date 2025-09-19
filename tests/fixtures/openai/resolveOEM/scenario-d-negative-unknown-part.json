@@ -1,0 +1,37 @@
+{
+  "input": {
+    "vehicle": {
+      "make": "Ford",
+      "model": "F-150", 
+      "year": 2010,
+      "engine": "5.4L V8"
+    },
+    "userQuery": "flux capacitor",
+    "locale": "en-US"
+  },
+  "expected_output": {
+    "partNumber": null,
+    "cleanSearch": "Ford F-150 2010 flux capacitor genuine OEM",
+    "translated": "",
+    "confidence": 0.15
+  },
+  "with_vin": {
+    "input": {
+      "vehicle": {
+        "make": "Ford",
+        "model": "F-150", 
+        "year": 2010,
+        "engine": "5.4L V8",
+        "vin": "1FTFW1EF1AK123456"
+      },
+      "userQuery": "flux capacitor",
+      "locale": "en-US"
+    },
+    "expected_output": {
+      "partNumber": null,
+      "cleanSearch": "Ford F-150 2010 flux capacitor genuine OEM",
+      "translated": "",
+      "confidence": 0.18
+    }
+  }
+}

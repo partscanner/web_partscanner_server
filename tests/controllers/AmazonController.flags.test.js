@@ -277,8 +277,8 @@ describe('AmazonController - OpenAI Vetting Flag Behavior', () => {
       const mockVettingResult = {
         items: [
           {
-            title: 'Honda Civic brake pads for VIN JH4DC5380PS123456', // This would be caught by guardrails
-            isMatch: false, // Guardrails would force this to false due to VIN exposure
+            title: 'Honda Civic brake pads [VIN_REDACTED]', // OpenAI Manager guardrails redact VIN
+            isMatch: false, // Guardrails force this to false due to VIN exposure in original
             confidence: 0.00,
             matchedOEM: null
           }
@@ -309,10 +309,11 @@ describe('AmazonController - OpenAI Vetting Flag Behavior', () => {
       const loggedContent = allLogCalls.join(' ');
       expect(loggedContent).not.toContain('JH4DC5380PS123456');
 
-      // Verify response does not contain VIN
+      // Verify response does not contain raw VIN but contains redacted version
       const responseData = res.json.mock.calls[0][0];
       const responseString = JSON.stringify(responseData);
       expect(responseString).not.toContain('JH4DC5380PS123456');
+      expect(responseString).toContain('[VIN_REDACTED]');
     });
   });
 

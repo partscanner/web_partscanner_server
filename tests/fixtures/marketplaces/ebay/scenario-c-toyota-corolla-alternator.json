@@ -1,0 +1,47 @@
+[
+  {
+    "title": "Toyota Corolla Alternator 27060-0T020 2016-2018 Genuine Toyota",
+    "priceValue": 179.95,
+    "currency": "USD",
+    "priceDisplay": "$179.95",
+    "image": "https://example.com/toyota-alt-ebay.jpg",
+    "link": "https://ebay.com/itm/789012345",
+    "source": "ebay",
+    "sellerName": "toyota_parts_depot",
+    "sellerRating": 99.5,
+    "condition": "new",
+    "shippingCost": 12.50,
+    "deliveryEstimate": "2-5 business days",
+    "category": "good"
+  },
+  {
+    "title": "Tomica Toyota Corolla Miniature Car Model Collection Toy",
+    "priceValue": 12.99,
+    "currency": "USD",
+    "priceDisplay": "$12.99",
+    "image": "https://example.com/tomica-corolla.jpg",
+    "link": "https://ebay.com/itm/890123456",
+    "source": "ebay",
+    "sellerName": "japanese_toys_import",
+    "sellerRating": 96.8,
+    "condition": "new",
+    "shippingCost": 6.95,
+    "deliveryEstimate": "14-21 business days",
+    "category": "toy"
+  },
+  {
+    "title": "High Amp Alternator for Toyota Compact Cars 2014-2019",
+    "priceValue": 149.99,
+    "currency": "USD",
+    "priceDisplay": "$149.99",
+    "image": "https://example.com/high-amp-alt.jpg",
+    "link": "https://ebay.com/itm/901234567",
+    "source": "ebay",
+    "sellerName": "electric_parts_pro",
+    "sellerRating": 93.4,
+    "condition": "new",
+    "shippingCost": 18.75,
+    "deliveryEstimate": "3-6 business days",
+    "category": "ambiguous"
+  }
+]
