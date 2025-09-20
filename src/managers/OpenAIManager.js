@@ -275,31 +275,39 @@ async function resolveOEM(payload) {
     // Detect Hebrew text
     const hebrewDetected = hasHebrew(normalizedQuery);
     
-    // Step 1: Try Parts-Catalogs.com lookup if VIN is available
+    // Step 1: Parts-Catalogs.com integration (SCAFFOLDED - DISABLED)
     let partsCatalogsResult = null;
     if (vehicle?.vin) {
-      try {
+      const partsCatalogsEnabled = process.env.PARTS_CATALOGS_ENABLED === 'true';
+      
+      if (partsCatalogsEnabled) {
+        try {
+          logger.debug({
+            hasVin: true,
+            vinHash: vinHash || 'none'
+          }, 'openai-manager:parts-catalogs-lookup-start');
+
+          partsCatalogsResult = await PartsCatalogsService.searchPartsByVin(vehicle.vin);
+          
+          logger.info({
+            hasOemFromPartsCatalogs: Boolean(partsCatalogsResult?.oemPart),
+            scaffolded: partsCatalogsResult?.scaffolded || false
+          }, 'openai-manager:parts-catalogs-lookup-complete');
+
+        } catch (error) {
+          logger.warn({
+            error: error.message,
+            vinHash: vinHash || 'none'
+          }, 'openai-manager:parts-catalogs-lookup-error');
+          partsCatalogsResult = null;
+        }
+      } else {
         logger.debug({
           hasVin: true,
-          vinHash: vinHash || 'none'
-        }, 'openai-manager:parts-catalogs-lookup-start');
-
-        partsCatalogsResult = await PartsCatalogsService.searchPartsByVin(vehicle.vin);
-        
-        logger.info({
-          hasOemFromPartsCatalogs: Boolean(partsCatalogsResult?.oemPart),
-          confidence: partsCatalogsResult?.confidence || 0,
-          source: partsCatalogsResult?.source || null,
-          latency: partsCatalogsResult?.latency || 0
-        }, 'openai-manager:parts-catalogs-lookup-complete');
-
-      } catch (error) {
-        logger.warn({
-          error: error.message,
-          vinHash: vinHash || 'none'
-        }, 'openai-manager:parts-catalogs-lookup-error');
-        // Continue with GPT-only flow on Parts-Catalogs error
-        partsCatalogsResult = null;
+          vinHash: vinHash || 'none',
+          scaffolded: true,
+          enabled: false
+        }, 'openai-manager:parts-catalogs-integration-scaffolded-but-disabled');
       }
     }
     

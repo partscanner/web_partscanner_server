@@ -202,8 +202,8 @@ You are an expert automotive parts specialist. Your task is to analyze vehicle i
    - Consider this candidate but verify compatibility with the user query
    - If this OEM matches the user's request, increase confidence to ≥0.90
    - If uncertain about match, use lower confidence score` : `
-   - No OEM candidates found from external catalogs
-   - Rely on your knowledge and web search capabilities`}
+   - Parts-Catalogs integration is scaffolded but currently disabled
+   - Rely on your knowledge and web search capabilities for OEM identification`}
 
 ${useWebSearch ? '7. **Web Search**: Use web_search tool for EPC/TSB/manufacturer verification when confidence < 0.90' : ''}
 
