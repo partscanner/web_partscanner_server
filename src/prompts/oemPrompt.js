@@ -259,27 +259,27 @@ User Query: "מצתים" (Hebrew text detected - spark plugs)
  * @returns {string} User prompt with structured vehicle and query context
  */
 function buildUser(payload) {
-  const { vehicle, userQuery, hasVin = false, hasHebrew = false, partsCatalogsResult = null } = payload;
+  const { vehicle, userQuery, hasHebrew = false } = payload;
 
-  const vinContext = hasVin ? ' (VIN available for verification)' : '';
   const hebrewNote = hasHebrew ? ' (Hebrew text detected - provide translation)' : '';
 
   return `## Vehicle Information
 - Make: ${vehicle.make || 'Not specified'}
 - Model: ${vehicle.model || 'Not specified'}
 - Year: ${vehicle.year || 'Not specified'}
-- Engine: ${vehicle.engine || 'Not specified'}${vinContext}
+- Engine: ${vehicle.engine || 'Not specified'}
+
+## VIN Information
+${vehicle.vin || 'Not provided'}
 
 ## User Query
 "${userQuery}"${hebrewNote}
 
-${partsCatalogsResult?.oemPart ? `## Parts-Catalogs Context
-An external parts catalog search found OEM candidate: "${partsCatalogsResult.oemPart}" for this vehicle.
-Please verify if this candidate is relevant to the user's query and incorporate it appropriately.
-
-` : ''}## Task
-Analyze the vehicle and user query to extract the best OEM part number and generate a clean marketplace search phrase. Return valid JSON with partNumber, cleanSearch, translated, and confidence fields.`;
+## Task
+Analyze the vehicle, VIN, and user query to extract the best OEM part number and generate a clean marketplace search phrase. Return valid JSON with partNumber, cleanSearch, translated, and confidence fields. 
+Do not output the VIN in the JSON response.`;
 }
+
 
 /**
  * Build enhanced prompt for VIN-based retry attempts
