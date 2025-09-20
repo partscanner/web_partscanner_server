@@ -20,58 +20,49 @@
 const GovClient = require('../clients/gov.client');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
+const { normalizeMakeModel } = require('../utils/normalizeMakeModel');
 
 /**
  * Map GOV API record to standardized VehicleDTO
  * @param {Object} record - Raw GOV API record
+ * @param {string} requestedCarNumber - Original requested license number for DTO
  * @returns {Object} VehicleDTO
  */
-function mapToVehicleDTO(record) {
-  // Extract and normalize fields from GOV response
-  // GOV fields may have Hebrew names, so we map them carefully
+function mapToVehicleDTO(record, requestedCarNumber) {
+  // Extract and normalize manufacturer/model using dedicated utility
+  const { make, model } = normalizeMakeModel({
+    tozeret_nm: record.tozeret_nm,
+    kinuy_mishari: record.kinuy_mishari
+  });
+  
+  // Extract other fields
   const year = record.shnat_yitzur ? Number(record.shnat_yitzur) : null;
   
-  // Parse kinuy_mishari to separate manufacturer and model
-  let manufacturer = null;
-  let model = null;
-  
-  if (record.kinuy_mishari) {
-    const fullName = record.kinuy_mishari.trim();
-    
-    // Common manufacturer names to separate
-    const manufacturers = ['TOYOTA', 'HONDA', 'NISSAN', 'MAZDA', 'SUBARU', 'MITSUBISHI', 
-                          'ALFA ROMEO', 'BMW', 'MERCEDES', 'AUDI', 'VOLKSWAGEN', 'VOLVO',
-                          'FORD', 'CHEVROLET', 'KIA', 'HYUNDAI', 'LEXUS', 'INFINITI'];
-    
-    // Try to find manufacturer at start of string
-    const foundManufacturer = manufacturers.find(mfg => 
-      fullName.toUpperCase().startsWith(mfg.toUpperCase())
-    );
-    
-    if (foundManufacturer) {
-      manufacturer = foundManufacturer;
-      model = fullName.substring(foundManufacturer.length).trim();
-    } else {
-      // Fallback: use full name for both (current behavior)
-      manufacturer = fullName;
-      model = fullName;
-    }
-  }
-  
-  // Fallback to tozeret_cd if no kinuy_mishari
-  if (!manufacturer) {
-    manufacturer = record.tozeret_cd || null;
-  }
-  
-  return {
-    licenseNumber: record.mispar_rechev ? String(record.mispar_rechev) : null,
-    manufacturer: manufacturer,
+  // Build VehicleDTO with corrected mapping
+  const vehicleDTO = {
+    licenseNumber: requestedCarNumber ? String(requestedCarNumber) : (record.mispar_rechev ? String(record.mispar_rechev) : null),
+    manufacturer: make,
     model: model,
     year: (year && !isNaN(year)) ? year : null,
     color: record.tzeva_rechev || null,
     vin: record.misgeret || null,
     engine: record.degem_manoa || null
   };
+  
+  // Privacy-safe logging (mask VIN)
+  const maskedVin = vehicleDTO.vin ? 
+    `${vehicleDTO.vin.substring(0, 4)}****` : null;
+  
+  logger.debug({
+    carNumber: requestedCarNumber,
+    manufacturer: vehicleDTO.manufacturer,
+    model: vehicleDTO.model,
+    year: vehicleDTO.year,
+    hasEngine: Boolean(vehicleDTO.engine),
+    vinMasked: maskedVin
+  }, 'gov-service:vehicleDTO-mapped');
+  
+  return vehicleDTO;
 }
 
 /**
@@ -119,7 +110,7 @@ async function getVehicle({ carNumber }) {
       
       // Take the first record (should be unique for license number)
       const record = rawResponse.result.records[0];
-      vehicle = mapToVehicleDTO(record);
+      vehicle = mapToVehicleDTO(record, carNumber);
       found = true;
 
       logger.debug({

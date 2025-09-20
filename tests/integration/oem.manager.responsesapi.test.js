@@ -92,19 +92,20 @@ describe('OEM Manager Responses API', () => {
 
       const call = OpenAIService.responses.create.mock.calls[0][0];
 
-      // Should use new response structure
-      expect(call).toHaveProperty('response');
-      expect(call.response).toEqual({
-        text: {
-          format: "json"
+      // Should use text.format structure
+      expect(call).toHaveProperty('text');
+      expect(call.text).toEqual({
+        format: {
+          type: "json_schema",
+          name: "oem_extraction",
+          schema: expect.any(Object),
+          strict: true
         }
       });
 
-      // Modalities not supported in current Responses API version
-
-      // Should not have old response_format or text
+      // Should not have old response_format or messages
       expect(call).not.toHaveProperty('response_format');
-      expect(call).not.toHaveProperty('text');
+      expect(call).not.toHaveProperty('messages');
     });
 
     it('should disable tools due to JSON format incompatibility', async () => {

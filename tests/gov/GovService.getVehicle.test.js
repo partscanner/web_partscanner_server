@@ -33,7 +33,7 @@ describe('GovService.getVehicle', () => {
   });
 
   describe('Valid vehicle lookups', () => {
-    test('should return valid VehicleDTO for 7-digit license number', async () => {
+    test('should return valid VehicleDTO for Toyota with correct manufacturer/model mapping', async () => {
       // Arrange
       const validResponse = {
         success: true,
@@ -42,6 +42,7 @@ describe('GovService.getVehicle', () => {
             {
               mispar_rechev: "1234567",
               tozeret_cd: "12",
+              tozeret_nm: "TOYOTA",
               shem_tozeret: "TOYOTA",
               kinuy_mishari: "COROLLA",
               shnat_yitzur: "2016",
@@ -64,8 +65,8 @@ describe('GovService.getVehicle', () => {
       
       expect(result.vehicle).toEqual({
         licenseNumber: "1234567",
-        manufacturer: "COROLLA", // Uses kinuy_mishari as primary
-        model: "COROLLA",
+        manufacturer: "TOYOTA", // Now uses tozeret_nm
+        model: "COROLLA", // kinuy_mishari without manufacturer prefix
         year: 2016,
         color: "לבן",
         vin: "JTDBU4EE9B9123456",
@@ -82,6 +83,46 @@ describe('GovService.getVehicle', () => {
       expect(mockGovClient.searchVehicle).toHaveBeenCalledWith("1234567");
     });
 
+    test('should return valid VehicleDTO for Kia Sportage with correct manufacturer/model separation', async () => {
+      // Arrange
+      const validResponse = {
+        success: true,
+        result: {
+          records: [
+            {
+              mispar_rechev: "13086401",
+              tozeret_cd: "41",
+              tozeret_nm: "KIA",
+              shem_tozeret: "KIA",
+              kinuy_mishari: "KIA SPORTAGE",
+              shnat_yitzur: "2017",
+              tzeva_rechev: "שחור",
+              misgeret: "U5YPK816HHL205061",
+              degem_manoa: "G4FJ"
+            }
+          ]
+        }
+      };
+
+      mockGovClient.searchVehicle.mockResolvedValue(validResponse);
+
+      // Act
+      const result = await GovService.getVehicle({ carNumber: "13086401" });
+
+      // Assert
+      expect(result.vehicle).toEqual({
+        licenseNumber: "13086401",
+        manufacturer: "KIA", // From tozeret_nm
+        model: "SPORTAGE", // From kinuy_mishari with KIA prefix removed
+        year: 2017,
+        color: "שחור",
+        vin: "U5YPK816HHL205061",
+        engine: "G4FJ"
+      });
+
+      expect(mockGovClient.searchVehicle).toHaveBeenCalledWith("13086401");
+    });
+
     test('should return valid VehicleDTO for 8-digit license number', async () => {
       // Arrange
       const validResponse = {
@@ -91,6 +132,7 @@ describe('GovService.getVehicle', () => {
             {
               mispar_rechev: "12345678",
               tozeret_cd: "74",
+              tozeret_nm: "ALFA ROMEO",
               shem_tozeret: "ALFA ROMEO",
               kinuy_mishari: "ALFA ROMEO 159",
               shnat_yitzur: "2009",
@@ -110,8 +152,8 @@ describe('GovService.getVehicle', () => {
       // Assert
       expect(result.vehicle).toEqual({
         licenseNumber: "12345678",
-        manufacturer: "ALFA ROMEO 159",
-        model: "ALFA ROMEO 159",
+        manufacturer: "ALFA ROMEO", // From tozeret_nm
+        model: "159", // From kinuy_mishari with ALFA ROMEO prefix removed
         year: 2009,
         color: "שחור",
         vin: "ZAR93900007252501",
@@ -145,8 +187,8 @@ describe('GovService.getVehicle', () => {
       // Assert
       expect(result.vehicle).toEqual({
         licenseNumber: "7777777",
-        manufacturer: "UNKNOWN VEHICLE",
-        model: "UNKNOWN VEHICLE",
+        manufacturer: null, // No tozeret_nm provided
+        model: "UNKNOWN VEHICLE", // From kinuy_mishari
         year: 2020,
         color: null,
         vin: null,
@@ -277,7 +319,7 @@ describe('GovService.getVehicle', () => {
       expect(result.vehicle.year).toBeNull(); // Should handle NaN gracefully
     });
 
-    test('should prefer kinuy_mishari over tozeret_cd for manufacturer', async () => {
+    test('should use tozeret_nm for manufacturer and kinuy_mishari for model', async () => {
       // Arrange
       const preferenceTestResponse = {
         success: true,
@@ -286,7 +328,8 @@ describe('GovService.getVehicle', () => {
             {
               mispar_rechev: "6666666",
               tozeret_cd: "99",
-              kinuy_mishari: "PREFERRED BRAND MODEL",
+              tozeret_nm: "HYUNDAI",
+              kinuy_mishari: "HYUNDAI TUCSON",
               shnat_yitzur: "2021"
             }
           ]
@@ -299,8 +342,8 @@ describe('GovService.getVehicle', () => {
       const result = await GovService.getVehicle({ carNumber: "6666666" });
 
       // Assert
-      expect(result.vehicle.manufacturer).toBe("PREFERRED BRAND MODEL");
-      expect(result.vehicle.model).toBe("PREFERRED BRAND MODEL");
+      expect(result.vehicle.manufacturer).toBe("HYUNDAI"); // From tozeret_nm
+      expect(result.vehicle.model).toBe("TUCSON"); // From kinuy_mishari with prefix removed
     });
   });
 
@@ -313,6 +356,7 @@ describe('GovService.getVehicle', () => {
           records: [
             {
               mispar_rechev: "3333333",
+              tozeret_nm: "LOG TEST",
               kinuy_mishari: "LOG TEST VEHICLE",
               shnat_yitzur: "2019"
             }
@@ -334,11 +378,13 @@ describe('GovService.getVehicle', () => {
       expect(mockLogger.debug).toHaveBeenCalledWith(
         expect.objectContaining({
           carNumber: "3333333",
-          vehicleFound: true,
-          manufacturer: "LOG TEST VEHICLE",
-          year: 2019
+          manufacturer: "LOG TEST",
+          model: "VEHICLE",
+          year: 2019,
+          hasEngine: false,
+          vinMasked: null
         }),
-        'gov-service:getVehicle:mapped'
+        'gov-service:vehicleDTO-mapped'
       );
 
       expect(mockLogger.info).toHaveBeenCalledWith(
