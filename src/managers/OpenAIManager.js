@@ -32,6 +32,9 @@ const { hasHebrew, normalizeHebrew } = require('../utils/hebrew');
 const { getCache, makeCacheKey } = require('../utils/cache');
 const { buildSystem: buildOemSystem, buildUser: buildOemUser } = require('../prompts/oemPrompt');
 const { buildSystem: buildVettingSystem, buildUser: buildVettingUser } = require('../prompts/resultVettingPrompt');
+const { buildOemUserMessage } = require('./prompts/oemUserBuilder');
+const fs = require('fs');
+const path = require('path');
 const PartsCatalogsService = require('../services/PartsCatalogsService');
 const { AppError } = require('../errors/AppError');
 
@@ -164,6 +167,7 @@ function computeVinHash(vin) {
  * @param {Object} payload.vehicle - Vehicle context (make, model, year, engine?, vin?)
  * @param {string} payload.userQuery - Raw user search query
  * @param {string} [payload.locale] - Optional locale hint (e.g., 'he-IL')
+ * @param {string} [payload.evidenceJson='{}'] - Optional external evidence JSON string
  * @param {string} [payload.correlationId] - Optional correlation ID for tracing
  * @returns {Promise<Object>} Stage 1 DTO
  * @returns {string|null} returns.partNumber - Resolved OEM part number or null
@@ -173,7 +177,7 @@ function computeVinHash(vin) {
  */
 async function resolveOEM(payload) {
   const startTime = Date.now();
-  const { vehicle, userQuery, locale } = payload;
+  const { vehicle, userQuery, locale, evidenceJson = '{}' } = payload;
   // Correlations removed - not essential for functionality
   
   // Normalize inputs
@@ -311,52 +315,83 @@ async function resolveOEM(payload) {
       }
     }
     
-    // Build prompts (enrich with Parts-Catalogs result if available)
-    const systemPrompt = buildOemSystem({ 
-      useWebSearch,
-      promptVersion,
-      partsCatalogsResult // Pass Parts-Catalogs result to system prompt
-    });
+    // Build evidence-driven prompts
+    // Load system prompt template
+    const systemPromptPath = path.join(__dirname, 'prompts', 'oem.system.prompt.txt');
+    const systemPrompt = fs.readFileSync(systemPromptPath, 'utf8');
 
-    console.log('systemPrompt', systemPrompt);
-    
-    const userPrompt = buildOemUser({
+    // Combine evidence from Parts-Catalogs and external sources
+    let combinedEvidence = {};
+    try {
+      combinedEvidence = JSON.parse(evidenceJson);
+    } catch (parseError) {
+      logger.debug({
+        error: parseError.message
+      }, 'openai-manager:evidence-parse-error');
+      combinedEvidence = {};
+    }
+
+    // Add Parts-Catalogs result to evidence if available
+    if (partsCatalogsResult?.oemPart) {
+      combinedEvidence.partsCatalogs = {
+        oemPart: partsCatalogsResult.oemPart,
+        source: partsCatalogsResult.source,
+        confidence: partsCatalogsResult.confidence
+      };
+    }
+
+    // Build user prompt with evidence
+    const userPrompt = buildOemUserMessage({
       vehicle,
       userQuery: normalizeHebrew(normalizedQuery),
-      hasVin,
-      hasHebrew: hebrewDetected,
-      partsCatalogsResult // Pass Parts-Catalogs result to user prompt
+      vin: vehicle?.vin || null,
+      evidenceJson: Object.keys(combinedEvidence).length > 0 ? JSON.stringify(combinedEvidence, null, 2) : '{}',
+      hebrewDetected
     });
 
-    console.log('userPrompt', userPrompt);
-
-    // Debug logging for development - remove in production
+    // Privacy-safe logging with VIN masking
+    const maskedVin = vehicle?.vin ? 
+      `${vehicle.vin.substring(0, 4)}****` : 'none';
+    
     logger.debug({
-      vehicleData: vehicle,
+      vehicleData: {
+        make: vehicle?.make,
+        model: vehicle?.model, 
+        year: vehicle?.year,
+        hasEngine: Boolean(vehicle?.engine),
+        hasVin: Boolean(vehicle?.vin)
+      },
       userQuery: normalizedQuery,
       hebrewDetected,
       hasVin,
-      vinHash: vinHash || 'none'
-    }, 'openai-manager:prompt-built');
+      vinMasked: maskedVin,
+      hasEvidence: Object.keys(combinedEvidence).length > 0,
+      evidenceKeys: Object.keys(combinedEvidence)
+    }, 'openai-manager:evidence-driven-prompt-built');
 
     // Prepare headers with correlation ID
     const headers = {}; // Simplified - no correlation tracking
 
-    // Call OpenAI Service (first attempt)
+    // Call OpenAI Service (first attempt) using Responses API
     const response = await makeOemRequest({
       systemPrompt,
       userPrompt,
       model,
       maxTokens,
-      useWebSearch,
-      headers,
-      hebrewDetected,
-      normalizedQuery,
-      vehicle
+      useWebSearch: false, // Disabled due to JSON format incompatibility
+      maskedVin
     });
 
     let result = await processOemResponse(response, vehicle);
-    console.log('result', result);
+    
+    // Privacy-safe result logging
+    logger.info({
+      partNumber: result.partNumber ? `${result.partNumber.substring(0, 6)}***` : null,
+      cleanSearch: result.cleanSearch,
+      hasTranslation: Boolean(result.translated),
+      confidence: result.confidence,
+      vinMasked: maskedVin
+    }, 'openai-manager:oem-result-parsed');
 
     // Apply guardrails and validation
     result = await applyOemGuardrails(result, {
@@ -378,18 +413,14 @@ async function resolveOEM(payload) {
       }, 'openai-manager:resolve-oem:retry-attempt');
 
       try {
-        // Retry with web search explicitly forced
+        // Retry with enhanced prompt (web search disabled due to JSON format)
         const retryResponse = await makeOemRequest({
           systemPrompt,
           userPrompt,
           model,
           maxTokens,
-          useWebSearch: true,
-          forceWebSearch: true,
-          headers,
-          hebrewDetected,
-          normalizedQuery,
-          vehicle
+          useWebSearch: false,
+          maskedVin
         });
 
         const retryResult = await processOemResponse(retryResponse, vehicle);
@@ -482,7 +513,7 @@ async function resolveOEM(payload) {
 }
 
 /**
- * Make OEM resolution request to OpenAI Service
+ * Make OEM resolution request to OpenAI Service using Responses API
  * @param {Object} params - Request parameters
  * @returns {Promise<Object>} OpenAI service response with metadata
  */
@@ -492,60 +523,79 @@ async function makeOemRequest(params) {
     userPrompt,
     model,
     maxTokens,
-    useWebSearch,
-    forceWebSearch = false,
-    headers = {},
-    hebrewDetected,
-    normalizedQuery,
-    vehicle
+    useWebSearch = false,
+    maskedVin = 'none'
   } = params;
 
-  // Create mock response for non-live modes
-  let mockResponse;
   const currentMode = process.env.OPENAI_MODE || 'mock';
   
+  // Mock response for non-live modes (evidence-driven)
   if (currentMode !== 'live') {
-    // Deterministic mock behavior based on input
-    const component = normalizedQuery.split(' ')[0] || 'part';
-    const hasVin = Boolean(vehicle?.vin);
-    
-    mockResponse = JSON.stringify({
-      partNumber: null, // Conservative - don't invent OEMs in mock mode
-      cleanSearch: `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'} OEM ${component}`.replace(/\s+/g, ' '),
-      translated: hebrewDetected ? `${normalizedQuery} — mock translation` : '',
-      confidence: hasVin ? 0.65 : 0.50 // Higher confidence with VIN
-    });
+    const mockResponse = {
+      status: 'completed',
+      output: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            partNumber: "", // Empty - no evidence in mock mode
+            cleanSearch: "Mock OEM search phrase",
+            translated: "",
+            confidence: 0.45
+          })
+        }
+      ],
+      usage: { input_tokens: 100, output_tokens: 50 },
+      latencyMs: 100,
+      usedWebSearch: false
+    };
     
     logger.debug({
       mode: currentMode,
-      mockResponseLength: mockResponse.length,
-    }, 'openai-service:mock');
+      mockResponseLength: JSON.stringify(mockResponse).length,
+      vinMasked: maskedVin
+    }, 'openai-service:mock-evidence-driven');
+    
+    return mockResponse;
   }
+
+  // Prepare messages array for Responses API
+  const messages = [
+    {
+      role: 'system',
+      content: systemPrompt
+    },
+    {
+      role: 'user', 
+      content: userPrompt
+    }
+  ];
 
   const response = await OpenAIService.responses.create({
     model,
-    // temperature: 0.1,
     max_output_tokens: maxTokens,
     text: {
       format: {
         type: "json_object"
       }
     },
-    tools: (useWebSearch || forceWebSearch) ? [{ type: 'web_search' }] : [],
-    tool_choice: (useWebSearch || forceWebSearch) ? 'auto' : 'none',
-    input: `${systemPrompt}\n\n${userPrompt}`,
-    headers,
-    mockResponse
+    messages, // Use messages array instead of input
+    tools: [], // Disabled due to JSON format incompatibility
+    tool_choice: 'none'
   });
 
-  // Add metadata about web search usage
-  // In mock mode, we don't actually use web search unless explicitly forced
-  if (currentMode === 'live') {
-    response.usedWebSearch = Boolean(useWebSearch || forceWebSearch);
-  } else {
-    // In mock mode, only consider web search "used" if explicitly forced
-    response.usedWebSearch = Boolean(forceWebSearch);
-  }
+  // Log successful call with privacy-safe metadata
+  logger.info({ 
+    model,
+    maxTokens,
+    vinMasked: maskedVin,
+    hasSystemPrompt: Boolean(systemPrompt),
+    hasUserPrompt: Boolean(userPrompt),
+    responseLatency: response.latencyMs || 0,
+    usedWebSearch: false
+  }, 'openai-manager:evidence-driven-request-complete');
+
+  // Add metadata
+  response.usedWebSearch = false;
   
   return response;
 }
@@ -573,8 +623,15 @@ async function processOemResponse(response, vehicle) {
       errors: validationResult.errors
     });
   }
-
-  return parseResult.value;
+  
+  const result = parseResult.value;
+  
+  // Map empty string partNumber to null for controller DTO contract
+  if (result.partNumber === "") {
+    result.partNumber = null;
+  }
+  
+  return result;
 }
 
 /**

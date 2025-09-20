@@ -401,9 +401,17 @@ async function createResponse(payload) {
         format: {
           type: "json_object"
         }
-      },
-      input: payload.input
+      }
     };
+
+    // Add input or messages based on what's provided
+    if (payload.messages && Array.isArray(payload.messages)) {
+      requestBody.messages = payload.messages;
+    } else if (payload.input) {
+      requestBody.input = payload.input;
+    } else {
+      throw new Error('Either messages array or input string must be provided');
+    }
 
     // Add optional parameters only if they have values and are supported
     // Note: Some models don't support certain parameters
