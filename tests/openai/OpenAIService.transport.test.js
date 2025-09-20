@@ -81,7 +81,7 @@ describe('OpenAIService.transport - HTTP Transport Tests', () => {
         model: 'gpt-4',
         response_format: { type: 'json_schema', json_schema: { type: 'object' } },
         input: 'Test input',
-        temperature: 0.1
+        // temperature: 0.1
       };
 
       const result = await responses.create(payload);

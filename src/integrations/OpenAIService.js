@@ -15,7 +15,7 @@
  * Environment Variables:
  * - OPENAI_API_KEY (required) - OpenAI API authentication key
  * - OPENAI_MODEL (default: 'gpt-4') - Model name for requests
- * - OPENAI_TIMEOUT_MS (default: 10000) - Request timeout in milliseconds
+ * - OPENAI_TIMEOUT (default: 30000 prod, 0 dev) - Request timeout in ms (0 = no timeout)
  * - OPENAI_RETRIES (default: 2) - Max retry attempts for 5xx/429
  * - OPENAI_BASE_URL (optional) - Custom base URL for API
  * - OPENAI_CB_* - Circuit breaker configuration
@@ -35,7 +35,10 @@ const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.openai.com';
 const OPENAI_ORG_ID = process.env.OPENAI_ORG_ID; // Optional
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4';
-const OPENAI_TIMEOUT_MS = Number(process.env.OPENAI_TIMEOUT_MS) || 10000;
+// Timeout configuration: 0 = no timeout, number = timeout in ms
+const OPENAI_TIMEOUT = process.env.OPENAI_TIMEOUT !== undefined 
+  ? Number(process.env.OPENAI_TIMEOUT) 
+  : (process.env.NODE_ENV === 'production' ? 30000 : 0); // 30s prod, no timeout dev
 const OPENAI_RETRIES = Number(process.env.OPENAI_RETRIES) || 2;
 
 // Circuit breaker configuration
@@ -174,13 +177,18 @@ function calculateBackoff(attempt) {
  * @returns {Promise<Object>} Response data
  */
 async function makeHttpRequest(options) {
-  const { url, method, headers, body, timeoutMs, correlationId } = options;
+  const { url, method, headers, body, timeoutMs } = options;
   
   return new Promise((resolve, reject) => {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, timeoutMs);
+    
+    // Only set timeout if timeoutMs > 0 (0 = no timeout)
+    let timeoutId = null;
+    if (timeoutMs > 0) {
+      timeoutId = setTimeout(() => {
+        controller.abort();
+      }, timeoutMs);
+    }
 
     const requestOptions = new URL(url);
     const requestHeaders = { ...headers };
@@ -195,7 +203,7 @@ async function makeHttpRequest(options) {
       method,
       url: `${requestOptions.origin}${requestOptions.pathname}`,
       headers: logHeaders,
-      correlationId,
+      // correlationId removed,
       bodyLength: body?.length || 0
     }, 'openai-transport:request');
 
@@ -207,7 +215,7 @@ async function makeHttpRequest(options) {
       headers: requestHeaders,
       signal: controller.signal
     }, (res) => {
-      clearTimeout(timeoutId);
+      if (timeoutId) clearTimeout(timeoutId);
       
       let data = '';
       res.on('data', chunk => {
@@ -246,12 +254,16 @@ async function makeHttpRequest(options) {
     });
 
     req.on('error', (error) => {
-      clearTimeout(timeoutId);
+      if (timeoutId) clearTimeout(timeoutId);
       reject(error);
     });
 
+    // Disable Node.js built-in timeout handling since we use AbortController
+    req.setTimeout(0);  // Explicitly disable any default timeout
+    req.setNoDelay(true);  // Disable Nagle algorithm for faster responses
+    
     req.on('timeout', () => {
-      clearTimeout(timeoutId);
+      if (timeoutId) clearTimeout(timeoutId);
       const error = new Error('Request timeout');
       error.name = 'AbortError';
       reject(error);
@@ -270,11 +282,11 @@ async function makeHttpRequest(options) {
  * 
  * @param {Object} payload - OpenAI request payload
  * @param {string} payload.model - Model name (e.g., 'gpt-4')
- * @param {number} [payload.temperature] - Sampling temperature 0.0-2.0
+//  * @param {number} [payload.temperature] - Sampling temperature 0.0-2.0
  * @param {number} [payload.max_output_tokens] - Maximum tokens in response
- * @param {Object} payload.response_format - Structured output format
- * @param {string} payload.response_format.type - Must be 'json_schema'
- * @param {Object} payload.response_format.json_schema - JSON schema definition
+ * @param {Object} payload.text - Text format configuration
+ * @param {Object} payload.text.format - Output format configuration
+ * @param {string} payload.text.format.type - Format type: 'json_object', 'text', or 'json_schema'
  * @param {Array} [payload.tools] - Available tools (e.g., web_search)
  * @param {string} [payload.tool_choice] - Tool selection strategy
  * @param {string} payload.input - Combined prompt and user input
@@ -285,25 +297,26 @@ async function makeHttpRequest(options) {
  */
 async function createResponse(payload) {
   const startTime = Date.now();
-  const correlationId = payload.headers?.['x-correlation-id'] || payload.headers?.['X-Correlation-Id'];
+  // Correlation tracking removed for simplicity
   
   // Check current environment state (allow runtime changes)
   const currentEnabled = process.env.OPENAI_ENABLED !== 'false';
   const currentMode = process.env.OPENAI_MODE || 'mock';
   
+  const timeoutDisplay = OPENAI_TIMEOUT === 0 ? 'no timeout' : `${OPENAI_TIMEOUT}ms`;
   logger.debug({
     model: payload.model || OPENAI_MODEL,
     mode: currentMode,
     enabled: currentEnabled,
-    hasResponseFormat: Boolean(payload.response_format),
+    hasJsonFormat: Boolean(payload.text?.format?.type === 'json_object'),
     inputLength: payload.input?.length || 0,
     toolsCount: Array.isArray(payload.tools) ? payload.tools.length : 0,
-    correlationId
+    timeout: timeoutDisplay
   }, 'openai-service:create:start');
 
   // Handle disabled mode
   if (!currentEnabled) {
-    logger.info({ mode: 'disabled', correlationId }, 'openai-service:disabled');
+    logger.info({ mode: 'disabled' }, 'openai-service:disabled');
     return {
       mock: true,
       disabled: true,
@@ -321,7 +334,7 @@ async function createResponse(payload) {
     logger.info({ 
       mode: currentMode,
       mockResponseLength: mockResponse.length,
-      correlationId
+      // correlationId removed
     }, 'openai-service:mock');
     
     // Simulate API latency
@@ -342,7 +355,7 @@ async function createResponse(payload) {
     logger.info({ 
       mode: currentMode,
       fallbackToMock: true,
-      correlationId
+      // correlationId removed
     }, 'openai-service:recorded-fallback');
     
     const fallbackResponse = payload.mockResponse || '{}';
@@ -376,26 +389,51 @@ async function createResponse(payload) {
       logger.warn({
         breakerState: circuitBreaker.getState(),
         failureCount: circuitBreaker.failureCount,
-        correlationId
+        // correlationId removed
       }, 'openai-service:breaker-open');
       throw error;
     }
 
     // Prepare request body
     const requestBody = {
-      model: payload.model || OPENAI_MODEL,
-      response_format: payload.response_format,
-      input: payload.input,
-      temperature: payload.temperature,
-      max_output_tokens: payload.max_output_tokens
+      model: payload.model || OPENAI_MODEL || 'gpt-4o',
+      text: {
+        format: {
+          type: "json_object"
+        }
+      },
+      input: payload.input
     };
 
-    // Add tools if provided
-    if (payload.tools) {
+    // Add optional parameters only if they have values and are supported
+    // Note: Some models don't support certain parameters
+    const modelName = payload.model || OPENAI_MODEL || 'gpt-4o';
+    
+    // Only add temperature for compatible models (gpt-5 doesn't support temperature)
+    if (payload.temperature !== undefined && 
+        !['gpt-5', 'o1-preview', 'o1-mini'].includes(modelName)) {
+      requestBody.temperature = payload.temperature;
+    }
+    
+    if (payload.max_output_tokens !== undefined) {
+      requestBody.max_output_tokens = payload.max_output_tokens;
+    }
+
+    // Add tools if provided (but not when using JSON format due to OpenAI limitations)
+    const isJsonFormat = requestBody.text?.format?.type === 'json_object';
+    if (payload.tools && !isJsonFormat) {
       requestBody.tools = payload.tools;
     }
-    if (payload.tool_choice) {
+    if (payload.tool_choice && !isJsonFormat) {
       requestBody.tool_choice = payload.tool_choice;
+    }
+    
+    // Log warning if tools are being skipped due to JSON format
+    if (payload.tools && isJsonFormat) {
+      logger.warn({
+        message: 'Tools skipped due to JSON format incompatibility with OpenAI API',
+        toolsCount: payload.tools.length
+      }, 'openai-service:tools-skipped');
     }
 
     // Prepare headers
@@ -410,47 +448,73 @@ async function createResponse(payload) {
     }
 
     const url = `${OPENAI_BASE_URL}/v1/responses`;
+
+    // Debug logging for development
+    const requestTimeoutDisplay = OPENAI_TIMEOUT === 0 ? 'no timeout' : `${OPENAI_TIMEOUT}ms`;
+    logger.debug({
+      url,
+      modelUsed: requestBody.model,
+      hasJsonFormat: Boolean(requestBody.text?.format?.type),
+      inputLength: requestBody.input?.length || 0,
+      timeout: requestTimeoutDisplay
+    }, 'openai-service:request-prepared');
+    
     const maxAttempts = 1 + OPENAI_RETRIES;
     let lastError;
 
     // Retry loop
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const isLastAttempt = attempt === maxAttempts - 1;
+      const attemptStartTime = Date.now();
       
       try {
         // Apply backoff delay (except for first attempt)
         if (attempt > 0) {
           const backoffMs = calculateBackoff(attempt - 1);
-          logger.debug({
+          logger.info({
             attempt: attempt + 1,
             maxAttempts,
             backoffMs,
-            correlationId
+            totalElapsedMs: Date.now() - startTime,
+            // correlationId removed
           }, 'openai-service:retry-backoff');
           
           await sleep(backoffMs);
         }
+
+        // Log request start with timeout configuration
+        const attemptTimeoutDisplay = OPENAI_TIMEOUT === 0 ? 'no timeout' : `${OPENAI_TIMEOUT}ms`;
+        logger.info({
+          attempt: attempt + 1,
+          maxAttempts,
+          timeout: attemptTimeoutDisplay,
+          model: requestBody.model
+        }, `Starting OpenAI request with timeout=${attemptTimeoutDisplay}`);
 
         const response = await makeHttpRequest({
           url,
           method: 'POST',
           headers,
           body: JSON.stringify(requestBody),
-          timeoutMs: OPENAI_TIMEOUT_MS,
-          correlationId
+          timeoutMs: OPENAI_TIMEOUT
         });
 
         // Success - record in circuit breaker and return
         circuitBreaker.recordSuccess();
         
+        const attemptLatency = Date.now() - attemptStartTime;
+        const totalLatency = Date.now() - startTime;
+        
         logger.info({
           status: response.status,
           model: requestBody.model,
           attempt: attempt + 1,
-          latencyMs: Date.now() - startTime,
-          correlationId,
+          attemptLatencyMs: attemptLatency,
+          totalLatencyMs: totalLatency,
+          timeout: attemptTimeoutDisplay,
+          timedOut: false,
           usage: response.data.usage
-        }, 'openai-service:success');
+        }, `OpenAI request completed in ${attemptLatency}ms (${timeoutDisplay})`);
 
         return {
           ...response.data,
@@ -471,7 +535,7 @@ async function createResponse(payload) {
           attempt: attempt + 1,
           maxAttempts,
           retryAfterMs: errorInfo.retryAfterMs,
-          correlationId
+          // correlationId removed
         }, 'openai-service:attempt-failed');
 
         // Determine if we should retry
@@ -485,7 +549,7 @@ async function createResponse(payload) {
         if (errorInfo.status === 429 && errorInfo.retryAfterMs) {
           logger.debug({
             retryAfterMs: errorInfo.retryAfterMs,
-            correlationId
+            // correlationId removed
           }, 'openai-service:retry-after-wait');
           
           await sleep(errorInfo.retryAfterMs);
@@ -497,7 +561,8 @@ async function createResponse(payload) {
     const finalError = mapHttpErrorToAppError(lastError, {
       baseUrl: OPENAI_BASE_URL,
       model: requestBody.model,
-      attempts: maxAttempts
+      attempts: maxAttempts,
+      timeoutMs: OPENAI_TIMEOUT
     });
 
     logger.error({
@@ -506,7 +571,7 @@ async function createResponse(payload) {
       status: finalError.status,
       attempts: maxAttempts,
       latencyMs: Date.now() - startTime,
-      correlationId
+      // correlationId removed
     }, 'openai-service:final-failure');
 
     throw finalError;
@@ -542,12 +607,25 @@ function isRetryableError(status) {
 function mapHttpErrorToAppError(error, context = {}) {
   const errorInfo = extractErrorInfo(error);
   
+  // Timeout errors - use specific timeout error code
   if (error.name === 'AbortError' || error.message.includes('timeout')) {
+    const timeoutDisplay = context.timeoutMs === 0 ? 'no timeout configured' : 
+                          context.timeoutMs ? `${context.timeoutMs}ms` : 'unknown timeout';
     return new AppError(
-      'UPSTREAM_UNAVAILABLE',
+      'UPSTREAM_TIMEOUT',
       503,
-      'OpenAI request timeout',
-      { ...context, timeout: true }
+      `OpenAI request timeout (${timeoutDisplay})`,
+      { ...context, timeout: true, errorType: 'timeout' }
+    );
+  }
+
+  // Network errors (no status code)
+  if (!errorInfo.status) {
+    return new AppError(
+      'UPSTREAM_NETWORK_ERROR',
+      503,
+      'OpenAI network connection failed',
+      { ...context, errorType: 'network' }
     );
   }
 
@@ -557,7 +635,7 @@ function mapHttpErrorToAppError(error, context = {}) {
         'OPENAI_AUTH_FAILED',
         401,
         'OpenAI authentication failed',
-        context
+        { ...context, errorType: 'auth' }
       );
     
     case 429:
@@ -565,7 +643,7 @@ function mapHttpErrorToAppError(error, context = {}) {
         'UPSTREAM_RATE_LIMITED',
         429,
         'OpenAI rate limit exceeded',
-        { ...context, retryAfterMs: errorInfo.retryAfterMs }
+        { ...context, retryAfterMs: errorInfo.retryAfterMs, errorType: 'rate_limit' }
       );
     
     case undefined: // Network errors

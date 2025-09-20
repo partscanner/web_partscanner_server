@@ -1,0 +1,7 @@
+{
+  "success": false,
+  "error": {
+    "type": "Server Error",
+    "message": "Internal server error"
+  }
+}

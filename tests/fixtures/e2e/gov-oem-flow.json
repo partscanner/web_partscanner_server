@@ -1,0 +1,105 @@
+{
+  "testScenarios": [
+    {
+      "id": "scenario-1-toyota-7digit",
+      "description": "Toyota Corolla 2016 - 7-digit license",
+      "licenseNumber": "1234567",
+      "expectedVehicle": {
+        "licenseNumber": "1234567",
+        "manufacturer": "TOYOTA",
+        "model": "COROLLA",
+        "year": 2016,
+        "color": "לבן",
+        "vin": "JTDBU4EE9B9123456",
+        "engine": "2ZR-FE"
+      },
+      "partQueries": [
+        {
+          "hebrew": "שמנים",
+          "english": "oils",
+          "expectedTranslation": "שמנים — oils"
+        },
+        {
+          "hebrew": "פילטרים",
+          "english": "filters", 
+          "expectedTranslation": "פילטרים — filters"
+        },
+        {
+          "hebrew": "מצבר",
+          "english": "battery",
+          "expectedTranslation": "מצבר — battery"
+        }
+      ]
+    },
+    {
+      "id": "scenario-2-alfa-8digit",
+      "description": "Alfa Romeo 159 2009 - 8-digit license",
+      "licenseNumber": "12345678",
+      "expectedVehicle": {
+        "licenseNumber": "12345678",
+        "manufacturer": "ALFA ROMEO",
+        "model": "159",
+        "year": 2009,
+        "color": "שחור",
+        "vin": "ZAR93900007252501",
+        "engine": "939A5000"
+      },
+      "partQueries": [
+        {
+          "hebrew": "בלמים",
+          "english": "brakes",
+          "expectedTranslation": "בלמים — brakes"
+        },
+        {
+          "hebrew": "מנוע",
+          "english": "engine",
+          "expectedTranslation": "מנוע — engine"
+        },
+        {
+          "hebrew": "גלגלים",
+          "english": "wheels",
+          "expectedTranslation": "גלגלים — wheels"
+        }
+      ]
+    },
+    {
+      "id": "scenario-3-honda-7digit",
+      "description": "Honda Civic 2018 - 7-digit license",
+      "licenseNumber": "7654321",
+      "expectedVehicle": {
+        "licenseNumber": "7654321",
+        "manufacturer": "HONDA",
+        "model": "CIVIC",
+        "year": 2018,
+        "color": "כחול",
+        "vin": "JH4DC5380PS123456",
+        "engine": "R18A1"
+      },
+      "partQueries": [
+        {
+          "hebrew": "מצמד",
+          "english": "clutch",
+          "expectedTranslation": "מצמד — clutch"
+        },
+        {
+          "hebrew": "רדיאטור",
+          "english": "radiator",
+          "expectedTranslation": "רדיאטור — radiator"
+        },
+        {
+          "hebrew": "טורבו",
+          "english": "turbo",
+          "expectedTranslation": "טורבו — turbo"
+        }
+      ]
+    }
+  ],
+  "validationCriteria": {
+    "vehicleFields": ["licenseNumber", "manufacturer", "model", "year", "color", "vin", "engine"],
+    "oemFields": ["partNumber", "cleanSearch", "translated", "confidence"],
+    "requiredInOemPayload": ["make", "model", "year", "engine", "vin"],
+    "vinMaskingPattern": "***[MASKED]***",
+    "minConfidence": 0.0,
+    "maxConfidence": 1.0
+  }
+}

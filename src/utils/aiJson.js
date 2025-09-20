@@ -39,6 +39,12 @@ function safeParseAiJson(response) {
     return { ok: false, error: 'No response provided' };
   }
 
+  // Check for incomplete GPT-5 responses
+  if (response.status === 'incomplete') {
+    const reason = response.incomplete_details?.reason || 'unknown';
+    return { ok: false, error: `Response incomplete: ${reason}. Consider increasing max_output_tokens.` };
+  }
+
   let textContent = null;
 
   try {
@@ -46,30 +52,63 @@ function safeParseAiJson(response) {
     if (response.output_text && typeof response.output_text === 'string') {
       textContent = response.output_text.trim();
     }
-    // Strategy 2: Array-based format (response.output[])
+    // Strategy 2: GPT-5 output array format (response.output[])
     else if (Array.isArray(response.output)) {
       const chunks = [];
       for (const item of response.output) {
+        // Handle message type with content array
         if (item.type === 'message' && Array.isArray(item.content)) {
           for (const c of item.content) {
             if (c.type === 'output_text' && typeof c.text === 'string') {
               chunks.push(c.text);
             }
+            // Also check for direct text field
+            else if (c.type === 'text' && typeof c.text === 'string') {
+              chunks.push(c.text);
+            }
           }
+        }
+        // Handle direct text content in output items
+        else if (item.type === 'text' && typeof item.text === 'string') {
+          chunks.push(item.text);
+        }
+        // Handle reasoning output with text
+        else if (item.type === 'reasoning' && typeof item.text === 'string') {
+          chunks.push(item.text);
         }
       }
       textContent = chunks.join('\n').trim();
     }
-    // Strategy 3: Legacy choices format
+    // Strategy 3: Choices format (handles both legacy and reasoning models)
     else if (response.choices && Array.isArray(response.choices) && response.choices[0]) {
       const choice = response.choices[0];
-      if (choice.message && choice.message.content) {
-        textContent = choice.message.content.trim();
+      if (choice.message) {
+        // Handle reasoning models (GPT-5): content is array of objects
+        if (Array.isArray(choice.message.content) && choice.message.content[0]) {
+          const contentItem = choice.message.content[0];
+          if (contentItem.type === 'text' && typeof contentItem.text === 'string') {
+            textContent = contentItem.text.trim();
+          }
+        }
+        // Handle legacy models: content is direct string
+        else if (typeof choice.message.content === 'string') {
+          textContent = choice.message.content.trim();
+        }
       }
     }
     // Strategy 4: Mock response (for stub mode)
     else if (response.mock && response.output_text) {
       textContent = response.output_text.trim();
+    }
+    // Strategy 5: GPT-5 responses API with completion text
+    else if (response.object === 'response' && response.status === 'completed' && response.output) {
+      // Look for completed text in output array
+      for (const item of response.output) {
+        if (item.type === 'text' && typeof item.text === 'string') {
+          textContent = item.text.trim();
+          break;
+        }
+      }
     }
 
     if (!textContent) {

@@ -84,8 +84,18 @@ function validateBody(schema) {
   return validate(schema, 'body');
 }
 
+/**
+ * Validation middleware specifically for route parameters
+ * @param {Object} schema - Zod schema for params validation
+ * @returns {Function} Express middleware function
+ */
+function validateParams(schema) {
+  return validate(schema, 'params');
+}
+
 module.exports = {
   validate,
   validateQuery,
-  validateBody
+  validateBody,
+  validateParams
 };

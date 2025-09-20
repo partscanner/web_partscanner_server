@@ -38,6 +38,7 @@ const { AppError } = require('../errors/AppError');
 const OPENAI_ENABLED = process.env.OPENAI_ENABLED !== 'false'; // Default true
 const OPENAI_VETTING_ENABLED = process.env.OPENAI_VETTING_ENABLED !== 'false'; // Default true  
 const OPENAI_MODE = process.env.OPENAI_MODE || 'mock'; // mock | live | recorded
+// OpenAI mode configured
 const OPENAI_USE_WEB_SEARCH = process.env.OPENAI_USE_WEB_SEARCH !== 'false'; // Default true
 
 // Initialize caches for OEM resolution and listings vetting
@@ -171,7 +172,8 @@ function computeVinHash(vin) {
  */
 async function resolveOEM(payload) {
   const startTime = Date.now();
-  const { vehicle, userQuery, locale, correlationId } = payload;
+  const { vehicle, userQuery, locale } = payload;
+  // Correlations removed - not essential for functionality
   
   // Normalize inputs
   const normalizedQuery = String(userQuery || '').trim();
@@ -190,14 +192,22 @@ async function resolveOEM(payload) {
   const model = process.env.OPENAI_MODEL || 'gpt-5';
   const promptVersion = process.env.OPENAI_PROMPT_VERSION || 'oem-v1.0';
   const schemaVersion = process.env.OPENAI_SCHEMA_VERSION || 'v1.0';
-  const maxTokens = Number(process.env.OPENAI_MAX_OUTPUT_TOKENS || 700);
+  const maxTokens = Number(process.env.OPENAI_MAX_OUTPUT_TOKENS || 2000); // Increased for GPT-5 reasoning
+
+  console.log('is current enabled present?', Boolean(process.env.OPENAI_ENABLED ));
+  console.log('is current mode present?', Boolean(process.env.OPENAI_MODE));
+  console.log('is use web search present?', Boolean(process.env.OPENAI_USE_WEB_SEARCH));
+  console.log('is model present?', Boolean(process.env.OPENAI_MODEL));
+  console.log('is prompt version present?', Boolean(process.env.OPENAI_PROMPT_VERSION));
+  console.log('is schema version present?', Boolean(process.env.OPENAI_SCHEMA_VERSION));
+  console.log('is max tokens present?', Boolean(process.env.OPENAI_MAX_OUTPUT_TOKENS));
+  
   
   logger.debug({ 
     hasVin,
     vinHash: vinHash || 'none',
     locale,
     userQueryLength: normalizedQuery.length,
-    correlationId,
     mode: currentMode,
     enabled: currentEnabled,
     useWebSearch,
@@ -208,7 +218,6 @@ async function resolveOEM(payload) {
   if (!currentEnabled) {
     logger.info({ 
       mode: 'disabled',
-      correlationId 
     }, 'openai-manager:resolve-oem:fallback');
     
     const fallbackSearch = `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'} OEM genuine`
@@ -223,7 +232,6 @@ async function resolveOEM(payload) {
       with_vin: hasVin,
       cache_hit: false,
       latency_ms: Date.now() - startTime,
-      correlationId
     }, 'openai-manager:resolve-oem:telemetry');
     
     return {
@@ -247,7 +255,7 @@ async function resolveOEM(payload) {
     // Check cache first
     const cached = await oemCache.get(cacheKey);
     if (cached) {
-      logger.debug({ cacheKey, correlationId }, 'openai-manager:resolve-oem:cache-hit');
+      logger.debug({ cacheKey, cached: true }, 'openai-manager:resolve-oem:cache-hit');
       
       // Log telemetry for cache hit
       logger.info({
@@ -257,8 +265,7 @@ async function resolveOEM(payload) {
         confidence_bucket: getConfidenceBucket(cached.confidence),
         with_vin: hasVin,
         cache_hit: true,
-        latency_ms: Date.now() - startTime,
-        correlationId
+        latency_ms: Date.now() - startTime
       }, 'openai-manager:resolve-oem:telemetry');
       
       return cached;
@@ -272,6 +279,8 @@ async function resolveOEM(payload) {
       useWebSearch,
       promptVersion
     });
+
+    console.log('systemPrompt', systemPrompt);
     
     const userPrompt = buildOemUser({
       vehicle,
@@ -280,8 +289,19 @@ async function resolveOEM(payload) {
       hasHebrew: hebrewDetected
     });
 
+    console.log('userPrompt', userPrompt);
+
+    // Debug logging for development - remove in production
+    logger.debug({
+      vehicleData: vehicle,
+      userQuery: normalizedQuery,
+      hebrewDetected,
+      hasVin,
+      vinHash: vinHash || 'none'
+    }, 'openai-manager:prompt-built');
+
     // Prepare headers with correlation ID
-    const headers = correlationId ? { 'x-correlation-id': correlationId } : {};
+    const headers = {}; // Simplified - no correlation tracking
 
     // Call OpenAI Service (first attempt)
     const response = await makeOemRequest({
@@ -297,6 +317,7 @@ async function resolveOEM(payload) {
     });
 
     let result = await processOemResponse(response, vehicle);
+    console.log('result', result);
 
     // Apply guardrails and validation
     result = await applyOemGuardrails(result, {
@@ -304,16 +325,17 @@ async function resolveOEM(payload) {
       normalizedQuery,
       hasVin,
       vinHash,
-      correlationId
     });
+
+    console.log('result after guardrails', result);
 
     // VIN-enhanced retry logic for low confidence
     // Only retry if we didn't already use web search in the first attempt
-    if (result.confidence < 0.90 && hasVin && useWebSearch && !response.usedWebSearch) {
+    if (result.confidence < 0.50 && hasVin && useWebSearch && !response.usedWebSearch) {
+      console.log('result.confidence < 0.50', result.confidence < 0.50);
       logger.debug({
         initialConfidence: result.confidence,
         retryReason: 'low_confidence_with_vin',
-        correlationId
       }, 'openai-manager:resolve-oem:retry-attempt');
 
       try {
@@ -337,7 +359,6 @@ async function resolveOEM(payload) {
           normalizedQuery, 
           hasVin,
           vinHash,
-          correlationId,
           isRetry: true
         });
 
@@ -347,7 +368,6 @@ async function resolveOEM(payload) {
             originalConfidence: result.confidence,
             retryConfidence: processedRetryResult.confidence,
             improvement: processedRetryResult.confidence - result.confidence,
-            correlationId
           }, 'openai-manager:resolve-oem:retry-improved');
           
           result = processedRetryResult;
@@ -355,7 +375,6 @@ async function resolveOEM(payload) {
       } catch (retryError) {
         logger.warn({
           retryError: retryError.message,
-          correlationId
         }, 'openai-manager:resolve-oem:retry-failed');
         // Continue with original result
       }
@@ -370,7 +389,6 @@ async function resolveOEM(payload) {
     logger.debug({ 
       cacheKey,
       cached: true,
-      correlationId 
     }, 'openai-manager:resolve-oem:cache-set');
 
     // Log comprehensive telemetry
@@ -382,8 +400,7 @@ async function resolveOEM(payload) {
       with_vin: hasVin,
       cache_hit: false,
       latency_ms: Date.now() - startTime,
-      has_translation: Boolean(result.translated),
-      correlationId
+      has_translation: Boolean(result.translated)
     }, 'openai-manager:resolve-oem:telemetry');
 
     logger.info({
@@ -392,8 +409,7 @@ async function resolveOEM(payload) {
       bucket: getConfidenceBucket(result.confidence),
       hasTranslation: Boolean(result.translated),
       vinHash: vinHash || 'none',
-      latencyMs: Date.now() - startTime,
-      correlationId
+      latencyMs: Date.now() - startTime
     }, 'openai-manager:resolve-oem:success');
 
     return result;
@@ -403,8 +419,7 @@ async function resolveOEM(payload) {
       error: error.message,
       code: error.code,
       vinHash: vinHash || 'none',
-      latencyMs: Date.now() - startTime,
-      correlationId
+      latencyMs: Date.now() - startTime
     }, 'openai-manager:resolve-oem:error');
 
     // Log error telemetry
@@ -416,8 +431,7 @@ async function resolveOEM(payload) {
       with_vin: hasVin,
       cache_hit: false,
       latency_ms: Date.now() - startTime,
-      error_code: error.code || 'UNKNOWN',
-      correlationId
+      error_code: error.code || 'UNKNOWN'
     }, 'openai-manager:resolve-oem:telemetry');
 
     if (error instanceof AppError) {
@@ -462,15 +476,21 @@ async function makeOemRequest(params) {
       translated: hebrewDetected ? `${normalizedQuery} — mock translation` : '',
       confidence: hasVin ? 0.65 : 0.50 // Higher confidence with VIN
     });
+    
+    logger.debug({
+      mode: currentMode,
+      mockResponseLength: mockResponse.length,
+    }, 'openai-service:mock');
   }
 
   const response = await OpenAIService.responses.create({
     model,
-    temperature: 0.1,
+    // temperature: 0.1,
     max_output_tokens: maxTokens,
-    response_format: {
-      type: 'json_schema',
-      json_schema: OEM_AI_SCHEMA
+    text: {
+      format: {
+        type: "json_object"
+      }
     },
     tools: (useWebSearch || forceWebSearch) ? [{ type: 'web_search' }] : [],
     tool_choice: (useWebSearch || forceWebSearch) ? 'auto' : 'none',
@@ -525,7 +545,8 @@ async function processOemResponse(response, vehicle) {
  * @returns {Promise<Object>} Validated result with applied guardrails
  */
 async function applyOemGuardrails(result, context) {
-  const { vehicle, normalizedQuery, hasVin, vinHash, correlationId, isRetry = false } = context;
+  const { vehicle, normalizedQuery, hasVin, vinHash, isRetry = false } = context;
+  // Correlations removed - not essential
   
   // Validate OEM part number format if present
   if (result.partNumber) {
@@ -533,7 +554,6 @@ async function applyOemGuardrails(result, context) {
       logger.warn({
         invalidOem: result.partNumber,
         reason: 'failed_validation',
-        correlationId,
         isRetry
       }, 'openai-manager:oem-guardrail:invalid-part-number');
       
@@ -557,7 +577,6 @@ async function applyOemGuardrails(result, context) {
     logger.warn({ 
       originalSearch: result.cleanSearch,
       missingParts,
-      correlationId,
       isRetry
     }, 'openai-manager:oem-guardrail:search-missing-vehicle');
     
@@ -568,7 +587,6 @@ async function applyOemGuardrails(result, context) {
     logger.debug({
       originalSearch: result.cleanSearch,
       patchedSearch: result.cleanSearch,
-      correlationId,
       isRetry
     }, 'openai-manager:oem-guardrail:search-patched');
   }
@@ -577,7 +595,6 @@ async function applyOemGuardrails(result, context) {
   if (typeof result.confidence !== 'number' || result.confidence < 0 || result.confidence > 1) {
     logger.warn({
       invalidConfidence: result.confidence,
-      correlationId,
       isRetry
     }, 'openai-manager:oem-guardrail:invalid-confidence');
     
@@ -594,7 +611,6 @@ async function applyOemGuardrails(result, context) {
         logger.error({
           field,
           vinExposed: true,
-          correlationId,
           isRetry
         }, 'openai-manager:oem-guardrail:vin-exposure-detected');
         
@@ -675,7 +691,6 @@ async function vetListings(payload) {
     oemCount: oemNumbers.length,
     providers: Object.keys(itemsByProvider),
     totalItems: allItems.length,
-    correlationId,
     mode: currentMode,
     enabled: currentEnabled,
     vettingEnabled: currentVettingEnabled
@@ -686,7 +701,6 @@ async function vetListings(payload) {
     logger.info({ 
       enabled: currentEnabled, 
       vettingEnabled: currentVettingEnabled,
-      correlationId
     }, 'openai-manager:vet-listings:disabled');
     
     // Return items with no vetting (all false)
@@ -709,7 +723,6 @@ async function vetListings(payload) {
       with_vin: hasVin,
       cache_hit: false,
       latency_ms: Date.now() - startTime,
-      correlationId
     }, 'openai-manager:vet-listings:telemetry');
     
     return {
@@ -742,7 +755,6 @@ async function vetListings(payload) {
       logger.debug({ 
         cacheKey, 
         itemCount: cached.items.length,
-        correlationId 
       }, 'openai-manager:vet-listings:cache-hit');
       
       // Log telemetry for cache hit
@@ -754,8 +766,7 @@ async function vetListings(payload) {
         avg_confidence: cached.telemetry?.avgConfidence || 0.00,
         with_vin: hasVin,
         cache_hit: true,
-        latency_ms: Date.now() - startTime,
-        correlationId
+        latency_ms: Date.now() - startTime
       }, 'openai-manager:vet-listings:telemetry');
       
       return cached;
@@ -782,7 +793,6 @@ async function vetListings(payload) {
           totalItems: allItems.length,
           itemSource: item.source,
           itemTitle: item.title?.substring(0, 50),
-          correlationId
         }, 'openai-manager:vet-listings:item-start');
 
         const vettingResult = await vetSingleItem({
@@ -794,7 +804,6 @@ async function vetListings(payload) {
           model,
           maxTokens,
           promptVersion,
-          correlationId
         });
 
         // Apply guardrails to vetting result
@@ -803,7 +812,6 @@ async function vetListings(payload) {
           oemNumbers,
           hasVin,
           vinHash,
-          correlationId
         });
 
         const vettedItem = {
@@ -830,7 +838,6 @@ async function vetListings(payload) {
           itemIndex: i + 1,
           itemTitle: item.title?.substring(0, 50),
           error: itemError.message,
-          correlationId
         }, 'openai-manager:vet-listings:item-error');
         
         // Add item with failed vetting
@@ -868,7 +875,6 @@ async function vetListings(payload) {
       cacheKey,
       cached: true,
       itemCount: vettedItems.length,
-      correlationId 
     }, 'openai-manager:vet-listings:cache-set');
 
     // Log comprehensive telemetry
@@ -882,7 +888,6 @@ async function vetListings(payload) {
       with_vin: hasVin,
       cache_hit: false,
       latency_ms: telemetry.latencyMs,
-      correlationId
     }, 'openai-manager:vet-listings:telemetry');
 
     logger.info({
@@ -892,7 +897,6 @@ async function vetListings(payload) {
       avgConfidence: telemetry.avgConfidence,
       vinHash: vinHash || 'none',
       latencyMs: telemetry.latencyMs,
-      correlationId
     }, 'openai-manager:vet-listings:success');
 
     return result;
@@ -903,8 +907,7 @@ async function vetListings(payload) {
       code: error.code,
       vinHash: vinHash || 'none',
       itemCount: allItems.length,
-      latencyMs: Date.now() - startTime,
-      correlationId
+      latencyMs: Date.now() - startTime
     }, 'openai-manager:vet-listings:error');
 
     // Log error telemetry
@@ -918,7 +921,6 @@ async function vetListings(payload) {
       cache_hit: false,
       latency_ms: Date.now() - startTime,
       error_code: error.code || 'UNKNOWN',
-      correlationId
     }, 'openai-manager:vet-listings:telemetry');
 
     if (error instanceof AppError) {
@@ -1009,11 +1011,12 @@ async function vetSingleItem(params) {
   // Call OpenAI Service
   const response = await OpenAIService.responses.create({
     model,
-    temperature: 0.0, // Deterministic for vetting
+    // temperature: 0.0, // Deterministic for vetting
     max_output_tokens: maxTokens,
-    response_format: {
-      type: 'json_schema',
-      json_schema: VETTING_AI_SCHEMA
+    text: {
+      format: {
+        type: "json_object"
+      }
     },
     tools: [], // No tools for vetting
     tool_choice: 'none',
@@ -1074,7 +1077,6 @@ async function applyVettingGuardrails(result, context) {
         matchedOEM: guardedResult.matchedOEM,
         itemTitle: item.title?.substring(0, 50),
         reason: 'no_explicit_evidence',
-        correlationId
       }, 'openai-manager:vetting-guardrail:oem-no-evidence');
       
       // Remove matchedOEM without evidence and reduce confidence
@@ -1094,7 +1096,6 @@ async function applyVettingGuardrails(result, context) {
       toyKeywordsDetected: true,
       originalMatch: guardedResult.isMatch,
       originalConfidence: guardedResult.confidence,
-      correlationId
     }, 'openai-manager:vetting-guardrail:toy-replica-penalty');
     
     // Force isMatch to false unless we have very strong OEM evidence (rare edge case)
@@ -1110,7 +1111,6 @@ async function applyVettingGuardrails(result, context) {
     logger.warn({
       invalidConfidence: guardedResult.confidence,
       itemTitle: item.title?.substring(0, 50),
-      correlationId
     }, 'openai-manager:vetting-guardrail:invalid-confidence');
     
     guardedResult.confidence = Math.max(0, Math.min(1, guardedResult.confidence));
@@ -1123,7 +1123,6 @@ async function applyVettingGuardrails(result, context) {
       isMatch: guardedResult.isMatch,
       confidence: guardedResult.confidence,
       itemTitle: item.title?.substring(0, 50),
-      correlationId
     }, 'openai-manager:vetting-guardrail:match-confidence-inconsistent');
     
     // Force isMatch to false if confidence is too low
@@ -1144,7 +1143,6 @@ async function applyVettingGuardrails(result, context) {
           field,
           vinExposed: true,
           itemTitle: item.title?.substring(0, 50),
-          correlationId
         }, 'openai-manager:vetting-guardrail:vin-exposure-detected');
         
         // Remove VIN from the field

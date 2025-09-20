@@ -5,7 +5,7 @@
 Intelligent automotive parts search platform with AI-powered OEM resolution and marketplace vetting.
 
 **Flow:**
-1) **Vehicle resolve** (Gov IL) — Optional license plate → vehicle details
+1) **Vehicle resolve** (GOV IL) — Optional Israeli license plate → vehicle details
 2) **Stage 1 (OpenAI)** — Extract OEM number + clean English search phrase  
 3) **Marketplaces** (Amazon/eBay/Temu) — Search with clean phrase
 4) **Stage 2 (OpenAI)** — Vet listings, filter fakes/toys/replicas  
@@ -20,6 +20,27 @@ Intelligent automotive parts search platform with AI-powered OEM resolution and 
 **CommonJS codebase** — All modules use `require()` and `module.exports`.
 
 ## Key Endpoints
+
+### Vehicle Lookup (GOV IL)
+```http
+GET /api/gov/vehicle/{carNumber}
+
+→ 200 OK
+{
+  "licenseNumber": "1234567",
+  "manufacturer": "TOYOTA",
+  "model": "COROLLA", 
+  "year": 2016,
+  "color": "WHITE",
+  "vin": "JTDBU4EE9B9123456",
+  "engine": "2ZR-FE"
+}
+
+→ 404 Not Found
+{
+  "error": "Vehicle not found"
+}
+```
 
 ### OEM Resolution
 ```http
@@ -66,8 +87,8 @@ GET /health
 
 → 200 OK
 {
-  "status": "healthy",
-  "services": { "amazon": true, "ebay": true, "temu": true },
+  "ok": true,
+  "services": { "amazon": "enabled", "ebay": "enabled", "temu": "enabled", "gov": "enabled" },
   "timestamp": "2025-09-19T08:00:00.000Z"
 }
 ```
@@ -81,6 +102,11 @@ GET /health
 
 **Marketplace Control:**
 - `MARKET_AMAZON_ENABLED`, `MARKET_EBAY_ENABLED`, `MARKET_TEMU_ENABLED`
+
+**GOV IL Vehicle Control:**
+- `GOV_API_ENABLED` — Enable Israeli vehicle lookup (default: true)
+- `GOV_API_BASE_URL` — GOV data API endpoint (default: https://data.gov.il/api/3/action/datastore_search)
+- `GOV_RESOURCE_ID` — GOV dataset resource ID (default: 053cea08-09bc-40ec-8f7a-156f0677aff3)
 
 **API Keys Required:**
 - `OPENAI_API_KEY`, `AMAZON_RAPIDAPI_KEY`, `EBAY_RAPIDAPI_KEY`, `TEMU_RAPIDAPI_KEY`

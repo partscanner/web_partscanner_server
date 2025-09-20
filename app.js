@@ -20,6 +20,7 @@ const { requestLogger } = require('./src/middlewares/requestLogger.js');
 const amazonRouter = require('./src/routes/amazon.routes.js');
 const ebayRouter = require('./src/routes/ebay.routes.js');
 const temuRouter = require('./src/routes/temu.routes.js');
+const govRouter = require('./src/routes/gov.routes.js');
 // const carImageRoutes = require('./src/routes/carImage.js'); // Disabled for now
 const oemRoutes = require('./src/routes/oem.routes.js');
 
@@ -49,6 +50,10 @@ console.log('[ENV] CARS_RAPIDAPI_HOST present?', Boolean(process.env.CARS_RAPIDA
 console.log('[ENV] CARS_RAPIDAPI_HOST:', process.env.CARS_RAPIDAPI_HOST || '(default: cars-database-with-image.p.rapidapi.com)');
 console.log('[ENV] CARS_RAPIDAPI_BASE_URL:', process.env.CARS_RAPIDAPI_BASE_URL || '(default: https://cars-database-with-image.p.rapidapi.com)');
 console.log('----------------------------------------------------------------');
+console.log('[ENV] GOV_API_BASE_URL present?', Boolean(process.env.GOV_API_BASE_URL));
+console.log('[ENV] GOV_API_BASE_URL:', process.env.GOV_API_BASE_URL || '(default: https://data.gov.il/api/3/action/datastore_search)');
+console.log('[ENV] GOV_RESOURCE_ID:', process.env.GOV_RESOURCE_ID || '(default: 053cea08-09bc-40ec-8f7a-156f0677aff3)');
+console.log('----------------------------------------------------------------');
 
 // Global health endpoint - shows service status without detailed checks
 app.get('/health', (_req, res) => {
@@ -57,11 +62,13 @@ app.get('/health', (_req, res) => {
     const amazonConfig = require('./src/config/amazon.config.js');
     const ebayConfig = require('./src/config/ebay.config.js'); 
     const temuConfig = require('./src/config/temu.config.js');
+    const govConfig = require('./src/config/gov.config.js');
 
     const services = {
       amazon: amazonConfig.enabled ? 'enabled' : 'disabled',
       ebay: ebayConfig.enabled ? 'enabled' : 'disabled',
-      temu: temuConfig.enabled ? 'enabled' : 'disabled'
+      temu: temuConfig.enabled ? 'enabled' : 'disabled',
+      gov: govConfig.enabled ? 'enabled' : 'disabled'
     };
 
     res.json({ 
@@ -83,6 +90,7 @@ app.get('/health', (_req, res) => {
 app.use('/api/amazon', amazonRouter);
 app.use('/api/ebay', ebayRouter);
 app.use('/api/temu', temuRouter);
+app.use('/api/gov', govRouter);
 app.use('/api/oem', oemRoutes); // Now CommonJS compatible
 // app.use("/api/car-image", carImageRoutes); // Disabled for now
 // app.use("/api/verify", verifyListingsRoutes); // TODO: Add verifyListingsRoutes import

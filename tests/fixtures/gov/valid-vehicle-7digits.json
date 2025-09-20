@@ -1,0 +1,19 @@
+{
+  "success": true,
+  "result": {
+    "records": [
+      {
+        "mispar_rechev": "1234567",
+        "tozeret_cd": "12",
+        "shem_tozeret": "TOYOTA",
+        "kinuy_mishari": "COROLLA",
+        "shnat_yitzur": "2016",
+        "tzeva_rechev": "לבן",
+        "misgeret": "JTDBU4EE9B9123456",
+        "degem_manoa": "2ZR-FE",
+        "kvutza": "רכב פרטי",
+        "nefah_manoa": "1800"
+      }
+    ]
+  }
+}

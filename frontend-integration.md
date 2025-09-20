@@ -7,6 +7,7 @@
   - `/api/amazon`
   - `/api/ebay`
   - `/api/temu`
+  - `/api/gov`
   - `/health`
 
 ## 1. POST /api/oem/extract
@@ -48,7 +49,49 @@
 
 ---
 
-## 2. GET /api/{amazon|ebay|temu}/search
+## 2. GET /api/gov/vehicle/{carNumber}
+
+**Path Parameters:**
+- `carNumber` (required): Israeli vehicle license number (7-8 digits)
+
+**Response (200 OK):**
+```json
+{
+  "licenseNumber": "1234567",
+  "manufacturer": "TOYOTA",
+  "model": "COROLLA",
+  "year": 2016,
+  "color": "WHITE",
+  "vin": "JTDBU4EE9B9123456",
+  "engine": "2ZR-FE"
+}
+```
+
+**Response (404 Not Found):**
+```json
+{
+  "error": "Vehicle not found"
+}
+```
+
+**Field Details:**
+- `licenseNumber` (string): Original license number
+- `manufacturer` (string): Vehicle manufacturer name
+- `model` (string): Vehicle model name
+- `year` (number): Vehicle manufacture year
+- `color` (string): Vehicle color (may be in Hebrew)
+- `vin` (string): Vehicle identification number
+- `engine` (string): Engine specification/code
+
+**Notes:**
+- License number must be 7-8 digits only
+- Data sourced from Israeli Government open data
+- All fields are nullable if data not available
+- Color may be returned in Hebrew from source data
+
+---
+
+## 3. GET /api/{amazon|ebay|temu}/search
 
 **Query Parameters:**
 - `searchClean` (required): Clean search phrase from Stage 1
@@ -107,7 +150,7 @@
 
 ---
 
-## 3) GET /health
+## 4) GET /health
 
 **Response (200 OK):**
 ```json
@@ -116,7 +159,8 @@
   "services": {
     "amazon": "enabled",
     "ebay": "enabled", 
-    "temu": "disabled"
+    "temu": "disabled",
+    "gov": "enabled"
   },
   "timestamp": "2025-09-19T12:00:00.000Z"
 }
@@ -142,6 +186,11 @@
 ---
 
 ## Examples
+
+### Vehicle Lookup
+```bash
+curl "http://localhost:3001/api/gov/vehicle/1234567"
+```
 
 ### OEM Extraction
 ```bash

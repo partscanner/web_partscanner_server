@@ -1,0 +1,164 @@
+/**
+ * Thin client for GOV IL data API. Handles raw HTTP calls only.
+ * 
+ * Responsibilities:
+ * - Make HTTP requests to GOV data API
+ * - Handle timeouts and basic retries
+ * - Return raw JSON response or throw typed errors
+ * - NO business logic, NO DTO mapping, NO caching
+ * 
+ * Input: carNumber (string)
+ * Output: Raw GOV API response
+ * 
+ * Layer: Clients (thin API client)
+ * Dependencies: utils/http, config/gov
+ * 
+ * @module clients/gov
+ */
+
+const { createHttpClient, withRetries, withLogging } = require('../utils/http');
+const { withCircuitBreaker } = require('../utils/circuitBreaker');
+const { AppError } = require('../errors/AppError');
+const { logger } = require('../utils/logger');
+const govConfig = require('../config/gov.config');
+
+// Create configured HTTP client for GOV API
+const baseClient = createHttpClient({
+  timeoutMs: govConfig.timeoutMs,
+  baseURL: govConfig.baseURL,
+  headers: {
+    'Accept': 'application/json',
+    'User-Agent': 'CarParts-Backend/1.0'
+  }
+});
+
+// Wrap with retry logic and circuit breaker
+const httpClient = withCircuitBreaker(
+  withLogging(
+    withRetries(baseClient, {
+      retries: govConfig.retries,
+      baseDelayMs: govConfig.baseDelayMs,
+      factor: 2
+    }),
+    { 
+      logHeaders: false,
+      redactHeaders: [] 
+    }
+  ),
+  'data.gov.il' // Circuit breaker keyed by hostname
+);
+
+/**
+ * Parse GOV API response
+ * @param {Response} response - Fetch response object
+ * @returns {Promise<Object>} Parsed response data
+ */
+async function parseResponse(response) {
+  const contentType = response.headers.get('content-type') || '';
+  
+  if (contentType.includes('application/json')) {
+    return await response.json();
+  }
+  
+  // Fallback to text if not JSON
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { error: 'Invalid response format', raw: text };
+  }
+}
+
+/**
+ * Search vehicle by license number in GOV IL database
+ * @param {string} carNumber - Israeli vehicle license number
+ * @returns {Promise<Object>} Raw GOV API response
+ */
+async function searchVehicle(carNumber) {
+  if (!govConfig.enabled) {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'GOV API is disabled', { 
+      service: 'gov',
+      reason: 'GOV_API_ENABLED=false'
+    });
+  }
+
+  try {
+    // Build query with filters
+    const filters = JSON.stringify({
+      mispar_rechev: carNumber
+    });
+    
+    const queryParams = new URLSearchParams({
+      resource_id: govConfig.resourceId,
+      filters: filters
+    });
+
+    const url = `?${queryParams.toString()}`;
+    
+    logger.debug({
+      carNumber,
+      resourceId: govConfig.resourceId
+    }, 'gov-client:search:start');
+
+    // Make API request
+    const response = await httpClient.get(url);
+    const rawData = await parseResponse(response);
+    
+    logger.info({
+      status: response.status,
+      carNumber,
+      hasData: Boolean(rawData.result?.records?.length)
+    }, 'gov-client:search:success');
+
+    return rawData;
+
+  } catch (error) {
+    logger.error({
+      error: error.message,
+      code: error.code,
+      carNumber
+    }, 'gov-client:search:error');
+
+    // Map different error types to AppError
+    if (error.code === 'CIRCUIT_BREAKER_OPEN') {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'GOV API circuit breaker is open', {
+        service: 'gov',
+        reason: 'circuit_breaker_open'
+      });
+    }
+    
+    if (error.message.includes('timeout')) {
+      throw new AppError('UPSTREAM_ERROR', 503, 'GOV API request timeout', {
+        service: 'gov',
+        reason: 'timeout'
+      });
+    }
+
+    if (error.status >= 400 && error.status < 500) {
+      throw new AppError('BAD_REQUEST', 400, 'Invalid request to GOV API', {
+        service: 'gov',
+        status: error.status,
+        reason: 'client_error'
+      });
+    }
+
+    if (error.status >= 500) {
+      throw new AppError('UPSTREAM_ERROR', 500, 'GOV API server error', {
+        service: 'gov',
+        status: error.status,
+        reason: 'server_error'
+      });
+    }
+
+    // Generic network/unknown errors
+    throw new AppError('UPSTREAM_ERROR', 503, 'GOV API request failed', {
+      service: 'gov',
+      reason: 'network_error',
+      message: error.message
+    });
+  }
+}
+
+module.exports = {
+  searchVehicle
+};

@@ -1,0 +1,19 @@
+{
+  "success": true,
+  "result": {
+    "records": [
+      {
+        "mispar_rechev": "12345678",
+        "tozeret_cd": "74",
+        "shem_tozeret": "ALFA ROMEO",
+        "kinuy_mishari": "ALFA ROMEO 159",
+        "shnat_yitzur": "2009",
+        "tzeva_rechev": "שחור",
+        "misgeret": "ZAR93900007252501",
+        "degem_manoa": "939A5000",
+        "kvutza": "רכב פרטי",
+        "nefah_manoa": "1900"
+      }
+    ]
+  }
+}

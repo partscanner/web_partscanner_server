@@ -38,11 +38,12 @@ const { AppError } = require('../errors/AppError');
 async function extract(req, res, next) {
   const startTime = Date.now();
   const reqId = req.id;
-  const correlationId = req.headers['x-correlation-id'] || reqId;
+  // Correlation tracking removed for simplicity
   
   try {
     // Extract and validate required fields
     const { manufacturer, model, year, engine, vin, userQuery } = req.body;
+    console.log('req.body', req.body);
     
     // Validate required fields (additional to schema validation)
     if (!manufacturer?.trim()) {
@@ -77,14 +78,12 @@ async function extract(req, res, next) {
       operation: 'oem_extract',
       flags: { openaiEnabled, useWebSearch },
       hasVehicle: Boolean(manufacturer || model || year || engine || vin),
-      hasVin: Boolean(vin),
-      correlationId
+      hasVin: Boolean(vin)
     }, 'oem:extract:start');
 
     // Log request start (never log raw VIN)
     logger.info({
       reqId,
-      correlationId,
       vehicle: {
         make: vehicle.make,
         model: vehicle.model,
@@ -104,8 +103,7 @@ async function extract(req, res, next) {
     const result = await resolveOEM({
       vehicle,
       userQuery: String(userQuery).trim(),
-      locale,
-      correlationId
+      locale
     });
 
     const totalLatency = Date.now() - startTime;
@@ -116,14 +114,12 @@ async function extract(req, res, next) {
       detected: Boolean(result.partNumber),
       confidence: result.confidence,
       latencyMs: totalLatency,
-      usedWebSearch: result.usedWebSearch || false, // If Manager exposes this
-      correlationId
+      usedWebSearch: result.usedWebSearch || false // If Manager exposes this
     }, 'oem:extract:done');
 
     // Log successful extraction (never log VIN or partNumber values)
     logger.info({
       reqId,
-      correlationId,
       hasPartNumber: Boolean(result.partNumber),
       confidence: result.confidence,
       confidenceBucket: getConfidenceBucket(result.confidence),
@@ -147,7 +143,6 @@ async function extract(req, res, next) {
     
     logger.error({
       reqId,
-      correlationId,
       error: error.message,
       code: error.code,
       totalLatencyMs: totalLatency
