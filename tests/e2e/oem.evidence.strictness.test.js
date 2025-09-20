@@ -85,7 +85,7 @@ describe('OEM Evidence Strictness E2E', () => {
 
       // Verify evidence was included in prompt
       const call = OpenAIService.responses.create.mock.calls[0][0];
-      const userMessage = call.messages[1].content;
+      const userMessage = call.input[1].content;
       expect(userMessage).toContain('34116798917');
       expect(userMessage).toContain('34216864043');
 
@@ -173,7 +173,7 @@ describe('OEM Evidence Strictness E2E', () => {
 
       // Verify empty evidence was passed to GPT
       const call = OpenAIService.responses.create.mock.calls[0][0];
-      const userMessage = call.messages[1].content;
+      const userMessage = call.input[1].content;
       expect(userMessage).toContain('## EVIDENCE (External Catalog VIN Lookup)');
       expect(userMessage).toContain('{}');
 
@@ -267,7 +267,7 @@ describe('OEM Evidence Strictness E2E', () => {
 
       // User prompt should contain full VIN for GPT
       const call = OpenAIService.responses.create.mock.calls[0][0];
-      const userMessage = call.messages[1].content;
+      const userMessage = call.input[1].content;
       expect(userMessage).toContain(fullVin);
     });
   });
@@ -306,7 +306,7 @@ describe('OEM Evidence Strictness E2E', () => {
 
       // Verify Hebrew detection in prompt
       const call = OpenAIService.responses.create.mock.calls[0][0];
-      const userMessage = call.messages[1].content;
+      const userMessage = call.input[1].content;
       expect(userMessage).toContain('(Hebrew text detected - provide translation)');
 
       // Verify translation in response

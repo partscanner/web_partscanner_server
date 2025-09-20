@@ -15,7 +15,7 @@
  * Environment Variables:
  * - OPENAI_API_KEY (required) - OpenAI API authentication key
  * - OPENAI_MODEL (default: 'gpt-4') - Model name for requests
- * - OPENAI_TIMEOUT (default: 30000 prod, 0 dev) - Request timeout in ms (0 = no timeout)
+ * - OPENAI_TIMEOUT_MS (default: 45000) - Request timeout in ms
  * - OPENAI_RETRIES (default: 2) - Max retry attempts for 5xx/429
  * - OPENAI_BASE_URL (optional) - Custom base URL for API
  * - OPENAI_CB_* - Circuit breaker configuration
@@ -36,9 +36,7 @@ const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.openai.com';
 const OPENAI_ORG_ID = process.env.OPENAI_ORG_ID; // Optional
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4';
 // Timeout configuration: 0 = no timeout, number = timeout in ms
-const OPENAI_TIMEOUT = process.env.OPENAI_TIMEOUT !== undefined 
-  ? Number(process.env.OPENAI_TIMEOUT) 
-  : (process.env.NODE_ENV === 'production' ? 30000 : 0); // 30s prod, no timeout dev
+const OPENAI_TIMEOUT_MS = Number(process.env.OPENAI_TIMEOUT_MS) || 45000; // 45s default
 const OPENAI_RETRIES = Number(process.env.OPENAI_RETRIES) || 2;
 
 // Circuit breaker configuration
@@ -303,7 +301,7 @@ async function createResponse(payload) {
   const currentEnabled = process.env.OPENAI_ENABLED !== 'false';
   const currentMode = process.env.OPENAI_MODE || 'mock';
   
-  const timeoutDisplay = OPENAI_TIMEOUT === 0 ? 'no timeout' : `${OPENAI_TIMEOUT}ms`;
+  const timeoutDisplay = OPENAI_TIMEOUT_MS === 0 ? 'no timeout' : `${OPENAI_TIMEOUT_MS}ms`;
   logger.debug({
     model: payload.model || OPENAI_MODEL,
     mode: currentMode,
@@ -394,23 +392,25 @@ async function createResponse(payload) {
       throw error;
     }
 
-    // Prepare request body
+    // Prepare request body for Responses API
     const requestBody = {
-      model: payload.model || OPENAI_MODEL || 'gpt-4o',
-      text: {
-        format: {
-          type: "json_object"
-        }
-      }
+      model: payload.model || OPENAI_MODEL || 'gpt-5'
     };
 
-    // Add input or messages based on what's provided
-    if (payload.messages && Array.isArray(payload.messages)) {
-      requestBody.messages = payload.messages;
+    // Add input array for Responses API
+    if (payload.input && Array.isArray(payload.input)) {
+      requestBody.input = payload.input;
     } else if (payload.input) {
       requestBody.input = payload.input;
     } else {
-      throw new Error('Either messages array or input string must be provided');
+      throw new Error('Input array is required for Responses API');
+    }
+
+    // Modalities not supported in current Responses API version
+
+    // Add text format if provided
+    if (payload.text) {
+      requestBody.text = payload.text;
     }
 
     // Add optional parameters only if they have values and are supported
@@ -458,7 +458,7 @@ async function createResponse(payload) {
     const url = `${OPENAI_BASE_URL}/v1/responses`;
 
     // Debug logging for development
-    const requestTimeoutDisplay = OPENAI_TIMEOUT === 0 ? 'no timeout' : `${OPENAI_TIMEOUT}ms`;
+    const requestTimeoutDisplay = OPENAI_TIMEOUT_MS === 0 ? 'no timeout' : `${OPENAI_TIMEOUT_MS}ms`;
     logger.debug({
       url,
       modelUsed: requestBody.model,
@@ -491,7 +491,7 @@ async function createResponse(payload) {
         }
 
         // Log request start with timeout configuration
-        const attemptTimeoutDisplay = OPENAI_TIMEOUT === 0 ? 'no timeout' : `${OPENAI_TIMEOUT}ms`;
+        const attemptTimeoutDisplay = OPENAI_TIMEOUT_MS === 0 ? 'no timeout' : `${OPENAI_TIMEOUT_MS}ms`;
         logger.info({
           attempt: attempt + 1,
           maxAttempts,
@@ -504,7 +504,7 @@ async function createResponse(payload) {
           method: 'POST',
           headers,
           body: JSON.stringify(requestBody),
-          timeoutMs: OPENAI_TIMEOUT
+          timeoutMs: OPENAI_TIMEOUT_MS
         });
 
         // Success - record in circuit breaker and return
@@ -570,7 +570,7 @@ async function createResponse(payload) {
       baseUrl: OPENAI_BASE_URL,
       model: requestBody.model,
       attempts: maxAttempts,
-      timeoutMs: OPENAI_TIMEOUT
+      timeoutMs: OPENAI_TIMEOUT_MS
     });
 
     logger.error({

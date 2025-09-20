@@ -48,7 +48,7 @@ function safeParseAiJson(response) {
   let textContent = null;
 
   try {
-    // Strategy 1: Direct structured output text
+    // Strategy 1: Responses API output_text (preferred)
     if (response.output_text && typeof response.output_text === 'string') {
       textContent = response.output_text.trim();
     }
@@ -100,9 +100,9 @@ function safeParseAiJson(response) {
     else if (response.mock && response.output_text) {
       textContent = response.output_text.trim();
     }
-    // Strategy 5: GPT-5 responses API with completion text
-    else if (response.object === 'response' && response.status === 'completed' && response.output) {
-      // Look for completed text in output array
+    // Strategy 5: Responses API output array format
+    else if (response.object === 'response' && Array.isArray(response.output)) {
+      // Look for text content in output array
       for (const item of response.output) {
         if (item.type === 'text' && typeof item.text === 'string') {
           textContent = item.text.trim();

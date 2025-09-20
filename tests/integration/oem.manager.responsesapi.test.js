@@ -62,21 +62,21 @@ describe('OEM Manager Responses API', () => {
       expect(OpenAIService.responses.create).toHaveBeenCalled();
       const call = OpenAIService.responses.create.mock.calls[0][0];
 
-      // Should use messages array, not input field
-      expect(call).toHaveProperty('messages');
-      expect(Array.isArray(call.messages)).toBe(true);
-      expect(call.messages).toHaveLength(2);
+      // Should use input array, not messages field
+      expect(call).toHaveProperty('input');
+      expect(Array.isArray(call.input)).toBe(true);
+      expect(call.input).toHaveLength(2);
       
-      // Should not have input field
-      expect(call).not.toHaveProperty('input');
+      // Should not have messages field
+      expect(call).not.toHaveProperty('messages');
 
-      // Verify message structure
-      expect(call.messages[0]).toEqual({
+      // Verify input structure
+      expect(call.input[0]).toEqual({
         role: 'system',
         content: expect.stringContaining('Role: Expert OEM Parts Resolver')
       });
       
-      expect(call.messages[1]).toEqual({
+      expect(call.input[1]).toEqual({
         role: 'user',
         content: expect.stringContaining('## Vehicle Information')
       });
@@ -92,16 +92,19 @@ describe('OEM Manager Responses API', () => {
 
       const call = OpenAIService.responses.create.mock.calls[0][0];
 
-      // Should use new text.format structure
-      expect(call).toHaveProperty('text');
-      expect(call.text).toEqual({
-        format: {
-          type: "json_object"
+      // Should use new response structure
+      expect(call).toHaveProperty('response');
+      expect(call.response).toEqual({
+        text: {
+          format: "json"
         }
       });
 
-      // Should not have old response_format
+      // Modalities not supported in current Responses API version
+
+      // Should not have old response_format or text
       expect(call).not.toHaveProperty('response_format');
+      expect(call).not.toHaveProperty('text');
     });
 
     it('should disable tools due to JSON format incompatibility', async () => {
@@ -114,10 +117,9 @@ describe('OEM Manager Responses API', () => {
 
       const call = OpenAIService.responses.create.mock.calls[0][0];
 
-      // Tools should be empty array
-      expect(call).toHaveProperty('tools');
-      expect(call.tools).toEqual([]);
-      expect(call.tool_choice).toBe('none');
+      // Should not have tools or tool_choice (not supported in Responses API)
+      expect(call).not.toHaveProperty('tools');
+      expect(call).not.toHaveProperty('tool_choice');
     });
   });
 
@@ -140,7 +142,7 @@ describe('OEM Manager Responses API', () => {
       await resolveOEM(payload);
 
       const call = OpenAIService.responses.create.mock.calls[0][0];
-      const userMessage = call.messages[1].content;
+      const userMessage = call.input[1].content;
 
       expect(userMessage).toContain('## EVIDENCE (External Catalog VIN Lookup)');
       expect(userMessage).toContain('BMW-123-456-789');
@@ -157,7 +159,7 @@ describe('OEM Manager Responses API', () => {
       await resolveOEM(payload);
 
       const call = OpenAIService.responses.create.mock.calls[0][0];
-      const userMessage = call.messages[1].content;
+      const userMessage = call.input[1].content;
 
       expect(userMessage).toContain('## EVIDENCE (External Catalog VIN Lookup)');
       expect(userMessage).toContain('{}');
@@ -174,7 +176,7 @@ describe('OEM Manager Responses API', () => {
       await resolveOEM(payload);
 
       const call = OpenAIService.responses.create.mock.calls[0][0];
-      const userMessage = call.messages[1].content;
+      const userMessage = call.input[1].content;
 
       // Should fallback to empty evidence
       expect(userMessage).toContain('{}');

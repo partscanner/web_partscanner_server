@@ -558,8 +558,8 @@ async function makeOemRequest(params) {
     return mockResponse;
   }
 
-  // Prepare messages array for Responses API
-  const messages = [
+  // Prepare input array for Responses API
+  const input = [
     {
       role: 'system',
       content: systemPrompt
@@ -575,12 +575,23 @@ async function makeOemRequest(params) {
     max_output_tokens: maxTokens,
     text: {
       format: {
-        type: "json_object"
+        type: "json_schema",
+        name: "oem_extraction",
+        schema: {
+          "type": "object",
+          "properties": {
+            "partNumber": { "type": "string" },
+            "cleanSearch": { "type": "string" },
+            "translated": { "type": "string" },
+            "confidence": { "type": "number" }
+          },
+          "required": ["partNumber", "cleanSearch", "translated", "confidence"],
+          "additionalProperties": false
+        },
+        "strict": true
       }
     },
-    messages, // Use messages array instead of input
-    tools: [], // Disabled due to JSON format incompatibility
-    tool_choice: 'none'
+    input // Use input array for Responses API
   });
 
   // Log successful call with privacy-safe metadata
