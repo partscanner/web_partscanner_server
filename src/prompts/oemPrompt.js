@@ -160,7 +160,7 @@
  * @returns {string} System prompt for OpenAI Stage 1 processing
  */
 function buildSystem(context = {}) {
-  const { useWebSearch = true, promptVersion = 'v1.0' } = context;
+  const { useWebSearch = true, promptVersion = 'v1.0', partsCatalogsResult = null } = context;
 
   return `# Role: Expert OEM Parts Resolver for automotive parts
 
@@ -197,7 +197,15 @@ You are an expert automotive parts specialist. Your task is to analyze vehicle i
    - 0.30-0.50: Loose inference only
    - 0.00: No reasonable candidate found
 
-${useWebSearch ? '6. **Web Search**: Use web_search tool for EPC/TSB/manufacturer verification when confidence < 0.90' : ''}
+6. **Parts-Catalogs Integration**:${partsCatalogsResult?.oemPart ? `
+   - **OEM Candidate Found**: "${partsCatalogsResult.oemPart}" (source: parts-catalogs.com, confidence: ${partsCatalogsResult.confidence})
+   - Consider this candidate but verify compatibility with the user query
+   - If this OEM matches the user's request, increase confidence to ≥0.90
+   - If uncertain about match, use lower confidence score` : `
+   - No OEM candidates found from external catalogs
+   - Rely on your knowledge and web search capabilities`}
+
+${useWebSearch ? '7. **Web Search**: Use web_search tool for EPC/TSB/manufacturer verification when confidence < 0.90' : ''}
 
 ## Output Format
 Return ONLY valid JSON matching the required schema. Never include explanations or markdown.
@@ -251,7 +259,7 @@ User Query: "מצתים" (Hebrew text detected - spark plugs)
  * @returns {string} User prompt with structured vehicle and query context
  */
 function buildUser(payload) {
-  const { vehicle, userQuery, hasVin = false, hasHebrew = false } = payload;
+  const { vehicle, userQuery, hasVin = false, hasHebrew = false, partsCatalogsResult = null } = payload;
 
   const vinContext = hasVin ? ' (VIN available for verification)' : '';
   const hebrewNote = hasHebrew ? ' (Hebrew text detected - provide translation)' : '';
@@ -265,7 +273,11 @@ function buildUser(payload) {
 ## User Query
 "${userQuery}"${hebrewNote}
 
-## Task
+${partsCatalogsResult?.oemPart ? `## Parts-Catalogs Context
+An external parts catalog search found OEM candidate: "${partsCatalogsResult.oemPart}" for this vehicle.
+Please verify if this candidate is relevant to the user's query and incorporate it appropriately.
+
+` : ''}## Task
 Analyze the vehicle and user query to extract the best OEM part number and generate a clean marketplace search phrase. Return valid JSON with partNumber, cleanSearch, translated, and confidence fields.`;
 }
 

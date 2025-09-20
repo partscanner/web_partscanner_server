@@ -32,6 +32,7 @@ const { hasHebrew, normalizeHebrew } = require('../utils/hebrew');
 const { getCache, makeCacheKey } = require('../utils/cache');
 const { buildSystem: buildOemSystem, buildUser: buildOemUser } = require('../prompts/oemPrompt');
 const { buildSystem: buildVettingSystem, buildUser: buildVettingUser } = require('../prompts/resultVettingPrompt');
+const PartsCatalogsService = require('../services/PartsCatalogsService');
 const { AppError } = require('../errors/AppError');
 
 // Environment configuration
@@ -274,10 +275,39 @@ async function resolveOEM(payload) {
     // Detect Hebrew text
     const hebrewDetected = hasHebrew(normalizedQuery);
     
-    // Build prompts
+    // Step 1: Try Parts-Catalogs.com lookup if VIN is available
+    let partsCatalogsResult = null;
+    if (vehicle?.vin) {
+      try {
+        logger.debug({
+          hasVin: true,
+          vinHash: vinHash || 'none'
+        }, 'openai-manager:parts-catalogs-lookup-start');
+
+        partsCatalogsResult = await PartsCatalogsService.searchPartsByVin(vehicle.vin);
+        
+        logger.info({
+          hasOemFromPartsCatalogs: Boolean(partsCatalogsResult?.oemPart),
+          confidence: partsCatalogsResult?.confidence || 0,
+          source: partsCatalogsResult?.source || null,
+          latency: partsCatalogsResult?.latency || 0
+        }, 'openai-manager:parts-catalogs-lookup-complete');
+
+      } catch (error) {
+        logger.warn({
+          error: error.message,
+          vinHash: vinHash || 'none'
+        }, 'openai-manager:parts-catalogs-lookup-error');
+        // Continue with GPT-only flow on Parts-Catalogs error
+        partsCatalogsResult = null;
+      }
+    }
+    
+    // Build prompts (enrich with Parts-Catalogs result if available)
     const systemPrompt = buildOemSystem({ 
       useWebSearch,
-      promptVersion
+      promptVersion,
+      partsCatalogsResult // Pass Parts-Catalogs result to system prompt
     });
 
     console.log('systemPrompt', systemPrompt);
@@ -286,7 +316,8 @@ async function resolveOEM(payload) {
       vehicle,
       userQuery: normalizeHebrew(normalizedQuery),
       hasVin,
-      hasHebrew: hebrewDetected
+      hasHebrew: hebrewDetected,
+      partsCatalogsResult // Pass Parts-Catalogs result to user prompt
     });
 
     console.log('userPrompt', userPrompt);

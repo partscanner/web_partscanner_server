@@ -26,6 +26,9 @@ const oemRoutes = require('./src/routes/oem.routes.js');
 
 const app = express();
 
+// Disable ETag generation for all routes (prevents 304 responses for API endpoints)
+app.disable('etag');
+
 // Security and middleware setup
 app.use(helmet());
 app.use(cors({ origin: 'http://localhost:5173', credentials: true }));

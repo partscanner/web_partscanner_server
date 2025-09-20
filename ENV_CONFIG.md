@@ -77,6 +77,28 @@ curl -X POST http://localhost:3001/api/oem/extract \
   }'
 ```
 
+## Parts-Catalogs.com Integration
+
+```bash
+# Parts-Catalogs API Configuration
+PARTS_CATALOGS_ENABLED=false
+PARTS_CATALOGS_BASE_URL=https://www.parts-catalogs.com/eu
+PARTS_CATALOGS_TIMEOUT=10000
+PARTS_CATALOGS_API_KEY=your_api_key_here_if_required
+```
+
+### Description
+- **PARTS_CATALOGS_ENABLED**: Enable/disable Parts-Catalogs.com API integration (default: false)
+- **PARTS_CATALOGS_BASE_URL**: API base URL (default: https://www.parts-catalogs.com/eu)
+- **PARTS_CATALOGS_TIMEOUT**: Request timeout in milliseconds (default: 10000)
+- **PARTS_CATALOGS_API_KEY**: Optional API key if required by the service
+
+### Integration Flow
+1. If VIN is available → Query Parts-Catalogs.com first
+2. If OEM part found → Enrich GPT prompt with candidate
+3. If no results/error → Continue with GPT-only flow
+4. GPT evaluates Parts-Catalogs candidate and makes final decision
+
 ## Fixes Applied
 
 1. ✅ **Timeout increased**: 10s → 30s default
@@ -85,3 +107,4 @@ curl -X POST http://localhost:3001/api/oem/extract \
 4. ✅ **Enhanced error logging**: Detailed timing and retry info
 5. ✅ **Error classification**: Specific error codes for different failure types
 6. ✅ **VIN masking**: Privacy protection maintained in logs
+7. ✅ **Parts-Catalogs integration**: VIN-based OEM lookup before GPT fallback
