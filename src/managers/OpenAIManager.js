@@ -37,6 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const PartsCatalogsService = require('../services/PartsCatalogsService');
 const { AppError } = require('../errors/AppError');
+const flagsConfig = require('../config/flags.config');
 
 // Environment configuration
 const OPENAI_ENABLED = process.env.OPENAI_ENABLED !== 'false'; // Default true
@@ -157,6 +158,48 @@ function computeVinHash(vin) {
     .update(`vin-salt-${normalized}`)
     .digest('hex')
     .substring(0, 16); // 16 chars for cache keys
+}
+
+/**
+ * Create fallback cleanSearch when OEM extraction fails or times out
+ * @param {Object} vehicle - Vehicle context
+ * @param {string} userQuery - User's search query
+ * @returns {string} Clean search string suitable for marketplace searches
+ */
+function createFallbackCleanSearch(vehicle, userQuery) {
+  const tokens = [];
+  
+  // Add vehicle information if available
+  if (vehicle?.make) tokens.push(vehicle.make);
+  if (vehicle?.model) tokens.push(vehicle.model);
+  if (vehicle?.year) tokens.push(String(vehicle.year));
+  
+  // Extract meaningful words from user query
+  if (userQuery && typeof userQuery === 'string') {
+    const queryWords = userQuery
+      .toLowerCase()
+      .replace(/[^\w\s]/g, ' ')
+      .split(/\s+/)
+      .filter(word => 
+        word.length > 2 && 
+        !['the', 'for', 'and', 'with', 'part', 'parts', 'auto', 'car'].includes(word)
+      );
+    
+    // Take up to 3 meaningful words from query
+    tokens.push(...queryWords.slice(0, 3));
+  }
+  
+  // Always add "genuine parts" to ensure searchable content
+  tokens.push('genuine', 'parts');
+  
+  // Join and clean up the search string (3-7 ASCII tokens)
+  const cleanSearch = tokens
+    .slice(0, 7) // Limit to 7 tokens max
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  
+  return cleanSearch.length >= 3 ? cleanSearch : 'genuine parts';
 }
 
 /**
@@ -405,8 +448,8 @@ async function resolveOEM(payload) {
 
     // VIN-enhanced retry logic for low confidence
     // Only retry if we didn't already use web search in the first attempt
-    if (result.confidence < 0.50 && hasVin && useWebSearch && !response.usedWebSearch) {
-      console.log('result.confidence < 0.50', result.confidence < 0.50);
+    if (result.confidence < 0 && hasVin && useWebSearch && !response.usedWebSearch) {
+      console.log('result.confidence < 0', result.confidence < 0);
       logger.debug({
         initialConfidence: result.confidence,
         retryReason: 'low_confidence_with_vin',
@@ -503,6 +546,22 @@ async function resolveOEM(payload) {
       latency_ms: Date.now() - startTime,
       error_code: error.code || 'UNKNOWN'
     }, 'openai-manager:resolve-oem:telemetry');
+
+    // Check if OEM is optional - if so, return fallback result instead of throwing
+    if (!flagsConfig.isOemRequired) {
+      logger.info({
+        oemRequired: false,
+        fallbackUsed: true,
+        reason: 'openai_error'
+      }, 'openai-manager:resolve-oem:fallback-on-error');
+
+      return {
+        partNumber: null,
+        cleanSearch: createFallbackCleanSearch(vehicle, normalizedQuery),
+        translated: '',
+        confidence: 0.0
+      };
+    }
 
     if (error instanceof AppError) {
       throw error;
@@ -672,7 +731,7 @@ async function applyOemGuardrails(result, context) {
     }
   }
 
-  // Ensure cleanSearch contains vehicle context
+  // Ensure cleanSearch is always valid and searchable
   const vehicleParts = [vehicle?.make, vehicle?.model, String(vehicle?.year)].filter(Boolean);
   const searchLower = result.cleanSearch.toLowerCase();
   
@@ -680,22 +739,53 @@ async function applyOemGuardrails(result, context) {
     !searchLower.includes(String(part).toLowerCase())
   );
   
-  if (missingParts.length > 0) {
+  // Always ensure cleanSearch has meaningful content, even if OEM extraction failed
+  if (missingParts.length > 0 || !result.cleanSearch || result.cleanSearch.trim().length < 3) {
     logger.warn({ 
       originalSearch: result.cleanSearch,
       missingParts,
+      hasPartNumber: Boolean(result.partNumber),
       isRetry
-    }, 'openai-manager:oem-guardrail:search-missing-vehicle');
+    }, 'openai-manager:oem-guardrail:search-missing-vehicle-or-invalid');
     
-    // Patch cleanSearch with missing vehicle context
-    const patchedSearch = `${vehicleParts.join(' ')} ${result.partNumber ? 'OEM ' + result.partNumber : 'OEM genuine'}`;
+    // Create fallback search with vehicle context + user query + OEM/genuine parts
+    let fallbackTerms = [];
+    
+    // Add vehicle information
+    if (vehicleParts.length > 0) {
+      fallbackTerms.push(...vehicleParts);
+    }
+    
+    // Add OEM part number if valid, otherwise add generic terms
+    if (result.partNumber) {
+      fallbackTerms.push('OEM', result.partNumber);
+    } else {
+      // Extract meaningful words from user query (exclude common stop words)
+      const queryWords = normalizedQuery
+        .toLowerCase()
+        .replace(/[^\w\s]/g, ' ')
+        .split(/\s+/)
+        .filter(word => word.length > 2 && !['the', 'for', 'and', 'with', 'part', 'parts'].includes(word));
+      
+      if (queryWords.length > 0) {
+        fallbackTerms.push(...queryWords.slice(0, 3)); // Take up to 3 meaningful words
+      }
+      
+      fallbackTerms.push('genuine', 'parts');
+    }
+    
+    // Build the patched search
+    const patchedSearch = fallbackTerms.join(' ');
+    const originalSearch = result.cleanSearch;
     result.cleanSearch = patchedSearch.replace(/\s+/g, ' ').trim();
     
-    logger.debug({
-      originalSearch: result.cleanSearch,
+    logger.info({
+      originalSearch,
       patchedSearch: result.cleanSearch,
+      hasPartNumber: Boolean(result.partNumber),
+      fallbackUsed: !result.partNumber,
       isRetry
-    }, 'openai-manager:oem-guardrail:search-patched');
+    }, 'openai-manager:oem-guardrail:search-patched-always-valid');
   }
 
   // Validate confidence bounds

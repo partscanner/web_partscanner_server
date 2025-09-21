@@ -22,6 +22,7 @@ const { vetListings } = require('../managers/OpenAIManager');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
 const { parsePrice, parseRating, normalizeCondition } = require('../utils/price');
+const flagsConfig = require('../config/flags.config');
 
 /**
  * Normalize Amazon item to standard DTO format
@@ -148,15 +149,19 @@ async function search(req, res, next) {
     } : undefined;
 
     // Check feature flags
-    const openaiEnabled = process.env.OPENAI_ENABLED !== 'false';
-    const vettingEnabled = process.env.OPENAI_VETTING_ENABLED !== 'false';
-    const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean;
+    const openaiEnabled = flagsConfig.isOpenAiEnabled;
+    const vettingEnabled = flagsConfig.isOpenAiVettingEnabled;
+    const hasOemNumbers = Array.isArray(oemNumbers) && oemNumbers.length > 0;
+    
+    // Decision rule: Only vet if we have OpenAI enabled, vetting enabled, vehicle context, and OEM numbers
+    // If OEM is not required, we still search but skip vetting when no OEM numbers
+    const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean && hasOemNumbers;
 
     // Observability hook: Market search start
     logger.info({
       provider: 'amazon',
       itemCountPlanned: 'unknown_before_service',
-      flags: { openaiEnabled, vettingEnabled },
+      flags: { openaiEnabled, vettingEnabled, hasOemNumbers, oemRequired: flagsConfig.isOemRequired },
       hasVehicle: Boolean(make || model || year || engine || vin),
       hasVin: Boolean(vin),
       correlationId

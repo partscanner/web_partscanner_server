@@ -117,6 +117,12 @@ async function extract(req, res, next) {
       usedWebSearch: result.usedWebSearch || false // If Manager exposes this
     }, 'oem:extract:done');
 
+    // Classify outcome for logging
+    const outcome = result.partNumber ? 'withOEM' : 'withoutOEM';
+    const outcomeReason = !result.partNumber ? 
+      (result.confidence === 0.0 ? 'no_evidence_or_timeout' : 'low_confidence') : 
+      'oem_found';
+
     // Log successful extraction (never log VIN or partNumber values)
     logger.info({
       reqId,
@@ -125,7 +131,10 @@ async function extract(req, res, next) {
       confidenceBucket: getConfidenceBucket(result.confidence),
       hasTranslation: Boolean(result.translated),
       cleanSearchLength: result.cleanSearch?.length || 0,
-      totalLatencyMs: totalLatency
+      totalLatencyMs: totalLatency,
+      outcome,
+      outcomeReason,
+      oemRequired: process.env.OEM_REQUIRED !== 'false' && process.env.NODE_ENV === 'production'
     }, 'oem-controller:extract:success');
 
     // Return Stage 1 DTO (never expose VIN)
