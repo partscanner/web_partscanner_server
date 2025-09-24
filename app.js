@@ -32,7 +32,22 @@ app.disable('etag');
 
 // Security and middleware setup
 app.use(helmet());
-app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
+
+// CORS allowlist configuration
+const raw = process.env.CORS_ORIGIN || '';
+const allowlist = raw.split(',').map(s => s.trim()).filter(Boolean);
+
+app.use(cors({
+  origin(origin, cb) {
+    if (!origin) return cb(null, true); // curl/Postman
+    if (allowlist.includes(origin)) return cb(null, true);
+    return cb(new Error('Not allowed by CORS'));
+  },
+  credentials: true,
+  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
+  allowedHeaders: ['Content-Type','Authorization']
+}));
+app.options('*', cors());
 app.use(express.json());
 app.use(requestLogger); // minimal request logs with requestId
 app.use(morgan('dev'));
@@ -62,6 +77,10 @@ console.log('[ENV] GOV_API_BASE_URL present?', Boolean(process.env.GOV_API_BASE_
 console.log('[ENV] GOV_API_BASE_URL:', process.env.GOV_API_BASE_URL || '(default: https://data.gov.il/api/3/action/datastore_search)');
 console.log('[ENV] GOV_RESOURCE_ID:', process.env.GOV_RESOURCE_ID || '(default: 053cea08-09bc-40ec-8f7a-156f0677aff3)');
 console.log('----------------------------------------------------------------');
+
+// Root endpoints
+app.head('/', (_req, res) => res.sendStatus(200));
+app.get('/', (_req, res) => res.send('OK carPartsSearcherBack'));
 
 // Global health endpoint - shows service status without detailed checks
 app.get('/health', (_req, res) => {

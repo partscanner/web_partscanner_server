@@ -19,7 +19,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 const app = require('../app.js');
 
 // Start server
-const port = Number(process.env.PORT) || 3001;
-app.listen(port, () => {
-  console.log(`Backend listening on http://localhost:${port}`);
+const PORT = process.env.PORT || 3001;
+app.listen(PORT, () => {
+  console.log(`Listening on :${PORT}`);
 });
