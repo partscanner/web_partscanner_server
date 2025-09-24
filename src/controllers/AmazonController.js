@@ -155,6 +155,7 @@ async function search(req, res, next) {
     
     // Decision rule: Only vet if we have OpenAI enabled, vetting enabled, vehicle context, and OEM numbers
     // If OEM is not required, we still search but skip vetting when no OEM numbers
+    // TODO: Restore strict OEM-based vetting once Amazon zero-results issue is resolved
     const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean && hasOemNumbers;
 
     // Observability hook: Market search start

@@ -7,7 +7,7 @@ Intelligent automotive parts search platform with AI-powered OEM resolution and 
 **Flow:**
 1) **Vehicle resolve** (GOV IL) — Optional Israeli license plate → vehicle details
 2) **Stage 1 (OpenAI)** — Extract OEM number + clean English search phrase  
-3) **Marketplaces** (Amazon/eBay/Temu) — Search with clean phrase
+3) **Marketplaces** (Amazon/eBay/Temu/AliExpress) — Search with clean phrase
 4) **Stage 2 (OpenAI)** — Vet listings, filter fakes/toys/replicas  
 5) **Unified results** — Return ranked, verified parts to frontend
 
@@ -81,6 +81,25 @@ GET /api/amazon/search?searchClean=Honda%20Civic%202018%20brake%20pads&make=Hond
 ]
 ```
 
+### AliExpress Search
+```http
+GET /api/aliexpress/search?searchClean=Honda%20Civic%202018%20brake%20pads&make=Honda&model=Civic&year=2018&page=1
+
+→ 200 OK
+[
+  {
+    "title": "Honda Civic Brake Pads Set 45022-S9A-000 Front Disc",
+    "priceValue": 67.50,
+    "currency": "USD",
+    "link": "https://aliexpress.com/item/1234567890",
+    "source": "aliexpress",
+    "isMatch": true,
+    "confidence": 0.92,
+    "matchedOEM": "45022-S9A-000"
+  }
+]
+```
+
 ### Health Check
 ```http
 GET /health
@@ -88,7 +107,7 @@ GET /health
 → 200 OK
 {
   "ok": true,
-  "services": { "amazon": "enabled", "ebay": "enabled", "temu": "enabled", "gov": "enabled" },
+  "services": { "amazon": "enabled", "ebay": "enabled", "temu": "enabled", "aliexpress": "enabled", "gov": "enabled" },
   "timestamp": "2025-09-19T08:00:00.000Z"
 }
 ```
@@ -101,7 +120,7 @@ GET /health
 - `OPENAI_MODE` — `mock|live|recorded` (default: mock in dev/CI)
 
 **Marketplace Control:**
-- `MARKET_AMAZON_ENABLED`, `MARKET_EBAY_ENABLED`, `MARKET_TEMU_ENABLED`
+- `MARKET_AMAZON_ENABLED`, `MARKET_EBAY_ENABLED`, `MARKET_TEMU_ENABLED`, `MARKET_ALI_EXPRESS_ENABLED`
 
 **GOV IL Vehicle Control:**
 - `GOV_API_ENABLED` — Enable Israeli vehicle lookup (default: true)
@@ -109,7 +128,7 @@ GET /health
 - `GOV_RESOURCE_ID` — GOV dataset resource ID (default: 053cea08-09bc-40ec-8f7a-156f0677aff3)
 
 **API Keys Required:**
-- `OPENAI_API_KEY`, `AMAZON_RAPIDAPI_KEY`, `EBAY_RAPIDAPI_KEY`, `TEMU_RAPIDAPI_KEY`
+- `OPENAI_API_KEY`, `AMAZON_RAPIDAPI_KEY`, `EBAY_RAPIDAPI_KEY`, `TEMU_RAPIDAPI_KEY`, `MARKET_ALI_EXPRESS_API_KEY`
 - Logs automatically redact secrets/keys
 
 ## Security & Privacy

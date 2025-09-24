@@ -587,6 +587,7 @@ async function makeOemRequest(params) {
   } = params;
 
   const currentMode = process.env.OPENAI_MODE || 'mock';
+  console.log('currentMode', currentMode);
   
   // Mock response for non-live modes (evidence-driven)
   if (currentMode !== 'live') {
@@ -862,7 +863,7 @@ async function vetListings(payload) {
   
   // Flatten items from all providers while preserving order
   const allItems = [];
-  const providerOrder = ['amazon', 'ebay', 'temu']; // Deterministic ordering
+  const providerOrder = ['amazon', 'ebay', 'temu', 'aliexpress']; // Deterministic ordering
   
   providerOrder.forEach(provider => {
     if (itemsByProvider[provider] && Array.isArray(itemsByProvider[provider])) {

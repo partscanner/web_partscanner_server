@@ -7,6 +7,7 @@
   - `/api/amazon`
   - `/api/ebay`
   - `/api/temu`
+  - `/api/aliexpress`
   - `/api/gov`
   - `/health`
 
@@ -91,7 +92,7 @@
 
 ---
 
-## 3. GET /api/{amazon|ebay|temu}/search
+## 3. GET /api/{amazon|ebay|temu|aliexpress}/search
 
 **Query Parameters:**
 - `searchClean` (required): Clean search phrase from Stage 1
@@ -132,7 +133,7 @@
 | `currency` | `string\|null` | Currency code (USD, EUR, etc.) |
 | `image` | `string\|null` | Product image URL |
 | `link` | `string\|null` | Product page URL |
-| `source` | `string` | Provider name (amazon/ebay/temu) |
+| `source` | `string` | Provider name (amazon/ebay/temu/aliexpress) |
 | `priceDisplay` | `string\|null` | Formatted price string |
 | `sellerName` | `string\|null` | Seller/store name |
 | `sellerRating` | `number\|null` | Seller rating (0.0-5.0) |
@@ -144,7 +145,7 @@
 | `matchedOEM` | `string\|null` | OEM found in title/description |
 
 **Notes:**
-- **DTO is identical across all providers** (amazon/ebay/temu)
+- **DTO is identical across all providers** (amazon/ebay/temu/aliexpress)
 - If vetting OFF or no vehicle context: `isMatch/confidence/matchedOEM` are `null`
 - `priceValue` is numeric for client-side sorting; `priceDisplay` for UI display
 
@@ -160,6 +161,7 @@
     "amazon": "enabled",
     "ebay": "enabled", 
     "temu": "disabled",
+    "aliexpress": "enabled",
     "gov": "enabled"
   },
   "timestamp": "2025-09-19T12:00:00.000Z"
@@ -212,6 +214,11 @@ curl "http://localhost:3001/api/amazon/search?searchClean=Honda%20Civic%202018%2
 ### Marketplace Search (no Vetting)
 ```bash  
 curl "http://localhost:3001/api/ebay/search?searchClean=brake%20pads%20ceramic&page=1"
+```
+
+### AliExpress Search (with Vetting)
+```bash
+curl "http://localhost:3001/api/aliexpress/search?searchClean=Honda%20Civic%202018%20brake%20pads%20OEM&oemNumbers[]=45022-S9A-000&make=Honda&model=Civic&year=2018&page=1&country=US"
 ```
 
 ### Health Check
