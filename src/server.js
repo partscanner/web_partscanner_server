@@ -20,6 +20,7 @@ const app = require('../app.js');
 
 // Start server
 const PORT = process.env.PORT || 3001;
+console.log('PORT', PORT);
 app.listen(PORT, () => {
-  console.log(`Listening on :${PORT}`);
+  console.log(`Listening on port:${PORT}`);
 });

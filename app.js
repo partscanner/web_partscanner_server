@@ -59,6 +59,19 @@ app.use(morgan('dev'));
 console.log('[CORS] ALLOWED_ORIGINS:', allowed.join(', '));
 console.log('----------------------------------------------------------------');
 
+// Log market flags and feature toggles at boot (masked)
+console.log('[FLAGS] Market Provider Status:');
+console.log('  MARKET_AMAZON_ENABLED:', process.env.MARKET_AMAZON_ENABLED !== 'false' ? 'true' : 'false');
+console.log('  MARKET_EBAY_ENABLED:', process.env.MARKET_EBAY_ENABLED !== 'false' ? 'true' : 'false');
+console.log('  MARKET_TEMU_ENABLED:', process.env.MARKET_TEMU_ENABLED !== 'false' ? 'true' : 'false');
+console.log('  MARKET_ALI_EXPRESS_ENABLED:', process.env.MARKET_ALI_EXPRESS_ENABLED !== 'false' ? 'true' : 'false');
+console.log('  MARKET_MADE_IN_CHINA_ENABLED:', process.env.MARKET_MADE_IN_CHINA_ENABLED !== 'false' ? 'true' : 'false');
+console.log('[FLAGS] Feature Toggles:');
+console.log('  MARKET_DEBUG:', process.env.MARKET_DEBUG === 'true' ? 'true' : 'false');
+console.log('  OEM_SEARCH_ENABLED:', process.env.OEM_SEARCH_ENABLED !== 'false' ? 'true' : 'false');
+console.log('  OPENAI_VETTING_ENABLED: false (forced off for no-gating flow)');
+console.log('----------------------------------------------------------------');
+
 // Environment configuration validation (for debugging)
 console.log('[ENV] AMAZON_RAPIDAPI_HOST present?', Boolean(process.env.AMAZON_RAPIDAPI_HOST));
 console.log('[ENV] AMAZON_RAPIDAPI_HOST:', process.env.AMAZON_RAPIDAPI_HOST || '(default: real-time-amazon-data.p.rapidapi.com)');

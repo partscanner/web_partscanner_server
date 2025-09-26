@@ -1732,6 +1732,56 @@ async function processCleanSearchResponse(response, vehicle) {
 }
 
 /**
+ * Deduplicate and normalize cleanSearch tokens
+ * @param {string} cleanSearch - Raw cleanSearch string
+ * @param {Object} vehicle - Vehicle context for validation
+ * @returns {string} Normalized cleanSearch without duplicates
+ */
+function deduplicateCleanSearch(cleanSearch, vehicle) {
+  if (!cleanSearch || typeof cleanSearch !== 'string') {
+    return '';
+  }
+  
+  // Normalize: lowercase → split → dedupe → join
+  const tokens = cleanSearch
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(token => token.length > 0);
+  
+  // Remove exact duplicates while preserving order
+  const seen = new Set();
+  const uniqueTokens = tokens.filter(token => {
+    if (seen.has(token)) {
+      return false;
+    }
+    seen.add(token);
+    return true;
+  });
+  
+  // Reconstruct: preserve case for vehicle parts
+  const result = uniqueTokens.map(token => {
+    // Restore original case for known vehicle parts
+    if (vehicle?.make && token === vehicle.make.toLowerCase()) {
+      return vehicle.make.toUpperCase();
+    }
+    if (vehicle?.model && token === vehicle.model.toLowerCase()) {
+      return vehicle.model.toUpperCase();
+    }
+    if (vehicle?.year && token === String(vehicle.year).toLowerCase()) {
+      return String(vehicle.year);
+    }
+    if (vehicle?.engine && token === vehicle.engine.toLowerCase()) {
+      return vehicle.engine.toUpperCase();
+    }
+    return token;
+  }).join(' ');
+  
+  return result.replace(/\s+/g, ' ').trim();
+}
+
+/**
  * Apply guardrails to cleanSearch results
  * @param {Object} result - Parsed cleanSearch result
  * @param {Object} context - Validation context
@@ -1739,6 +1789,20 @@ async function processCleanSearchResponse(response, vehicle) {
  */
 async function applyCleanSearchGuardrails(result, context) {
   const { vehicle, userQuery, hasVin, vinHash } = context;
+  
+  // First, deduplicate the cleanSearch to fix token repetition
+  if (result.cleanSearch) {
+    const originalSearch = result.cleanSearch;
+    result.cleanSearch = deduplicateCleanSearch(result.cleanSearch, vehicle);
+    
+    if (originalSearch !== result.cleanSearch) {
+      logger.info({
+        originalSearch,
+        deduplicatedSearch: result.cleanSearch,
+        cleanSearchMode: true
+      }, 'openai-manager:cleanSearch-guardrail:deduplicated');
+    }
+  }
   
   // Ensure cleanSearch is always valid and searchable
   const vehicleParts = [vehicle?.make, vehicle?.model, String(vehicle?.year)].filter(Boolean);
@@ -1785,10 +1849,10 @@ async function applyCleanSearchGuardrails(result, context) {
       fallbackTerms.push(vehicle.submodel);
     }
     
-    // Build the patched search
+    // Build and deduplicate the patched search
     const patchedSearch = fallbackTerms.join(' ');
     const originalSearch = result.cleanSearch;
-    result.cleanSearch = patchedSearch.replace(/\s+/g, ' ').trim();
+    result.cleanSearch = deduplicateCleanSearch(patchedSearch, vehicle);
     
     logger.info({
       originalSearch,

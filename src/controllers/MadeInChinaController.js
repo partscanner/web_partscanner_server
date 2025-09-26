@@ -152,10 +152,10 @@ async function search(req, res, next) {
       hasVin: Boolean(vin) // Log presence only
     }, 'madeinchina-controller:search:start');
 
-    // Check feature flags
-    const vettingEnabled = flagsConfig.isOpenAiVettingEnabled;
+    // Check feature flags - FORCE VETTING OFF for no-gating flow
+    const vettingEnabled = false; // TEMPORARILY FORCED OFF for no-gating flow
     const hasVehicleContext = Boolean(make && model && year);
-    const shouldVet = vettingEnabled && hasVehicleContext;
+    const shouldVet = false; // Always disabled for now
 
     logger.debug({
       vettingEnabled,
@@ -176,7 +176,30 @@ async function search(req, res, next) {
       page: Number(page)
     });
 
-    let normalizedItems = serviceResult.items.map(item => normalizeItem(item));
+    // Per-provider debug logging (MARKET_DEBUG=true)
+    if (process.env.MARKET_DEBUG === 'true') {
+      const firstTwoUrls = serviceResult.items.slice(0, 2).map(item => 
+        item.product_url || item.detail_url || item.link || item.url || 'no_url'
+      );
+      logger.info({
+        provider: 'madeinchina',
+        enabled: true,
+        query: searchClean,
+        page,
+        country,
+        status: serviceResult.status,
+        items: serviceResult.items.length,
+        firstTwoUrls
+      }, '[market:madeinchina] debug results');
+    }
+
+    // Cap results to 10 items per provider - NO GATING, just limit
+    const cappedItems = serviceResult.items.slice(0, 10);
+    
+    let finalItems = cappedItems
+      .map(item => normalizeItem(item, { isMatch: null, confidence: null }, null))
+      .filter(item => item.url && item.url.trim() !== ''); // Drop items without valid URLs
+    
     let vettingTelemetry = null;
 
     // Stage 2: Apply AI vetting if enabled and vehicle context is provided
@@ -239,36 +262,32 @@ async function search(req, res, next) {
         }));
       }
     } else {
-      // No vetting - set vetting fields to null
-      normalizedItems = normalizedItems.map(item => ({
-        ...item,
-        isMatch: null,
-        confidence: null,
-        matchedOEM: null
-      }));
-      
+      // No vetting - finalItems already set above with null vetting fields
       logger.debug({
-        vettingReason: !vettingEnabled ? 'vetting_disabled' : 'no_vehicle_context',
-        itemCount: normalizedItems.length
+        vettingReason: 'vetting_disabled_no_gating_flow',
+        itemCount: finalItems.length,
+        originalCount: serviceResult.items.length,
+        cappedAt: 10
       }, 'madeinchina-controller:search:vetting-skipped');
     }
 
     const totalLatency = Date.now() - startTime;
-    const controllerTelemetry = createControllerTelemetry(normalizedItems, serviceResult.telemetry);
+    const controllerTelemetry = createControllerTelemetry(finalItems, serviceResult.telemetry);
 
     // Log successful search with telemetry
     logger.info({
       reqId,
       status: serviceResult.status,
-      itemsReturned: normalizedItems.length,
-      vettingApplied: shouldVet,
-      matches: shouldVet ? normalizedItems.filter(item => item.isMatch).length : 'N/A',
+      itemsReturned: finalItems.length,
+      originalCount: serviceResult.items.length,
+      cappedAt: 10,
+      vettingApplied: false, // Always false for no-gating flow
       totalLatencyMs: totalLatency,
       ...controllerTelemetry
     }, 'madeinchina-controller:search:success');
 
-    // Return standardized DTO
-    res.status(200).json(normalizedItems);
+    // Return standardized DTO - capped to 10 with valid URLs
+    res.status(200).json(finalItems);
 
   } catch (error) {
     const totalLatency = Date.now() - startTime;

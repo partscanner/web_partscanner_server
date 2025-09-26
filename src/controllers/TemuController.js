@@ -63,14 +63,13 @@ async function search(req, res, next) {
       vin: vin || undefined
     } : undefined;
 
-    // Check feature flags
+    // Check feature flags - FORCE VETTING OFF for no-gating flow
     const openaiEnabled = flagsConfig.isOpenAiEnabled;
-    const vettingEnabled = flagsConfig.isOpenAiVettingEnabled;
+    const vettingEnabled = false; // TEMPORARILY FORCED OFF for no-gating flow
     const hasOemNumbers = Array.isArray(oemNumbers) && oemNumbers.length > 0;
     
-    // Decision rule: Only vet if we have OpenAI enabled, vetting enabled, vehicle context, and OEM numbers
-    // If OEM is not required, we still search but skip vetting when no OEM numbers
-    const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean && hasOemNumbers;
+    // Decision rule: DISABLED - no post-search filtering/vetting for now
+    const shouldVetResults = false; // TEMPORARILY FORCED OFF - return raw results only
 
     // Observability hook: Market search start
     logger.info({

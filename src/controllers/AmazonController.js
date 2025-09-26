@@ -148,15 +148,13 @@ async function search(req, res, next) {
       vin: vin || undefined
     } : undefined;
 
-    // Check feature flags
+    // Check feature flags - FORCE VETTING OFF for no-gating flow
     const openaiEnabled = flagsConfig.isOpenAiEnabled;
-    const vettingEnabled = flagsConfig.isOpenAiVettingEnabled;
+    const vettingEnabled = false; // TEMPORARILY FORCED OFF for no-gating flow
     const hasOemNumbers = Array.isArray(oemNumbers) && oemNumbers.length > 0;
     
-    // Decision rule: Only vet if we have OpenAI enabled, vetting enabled, vehicle context, and OEM numbers
-    // If OEM is not required, we still search but skip vetting when no OEM numbers
-    // TODO: Restore strict OEM-based vetting once Amazon zero-results issue is resolved
-    const shouldVetResults = openaiEnabled && vettingEnabled && vehicle && searchClean && hasOemNumbers;
+    // Decision rule: DISABLED - no post-search filtering/vetting for now
+    const shouldVetResults = false; // TEMPORARILY FORCED OFF - return raw results only
 
     // Observability hook: Market search start
     logger.info({
@@ -198,19 +196,40 @@ async function search(req, res, next) {
       page
     });
 
+    // Per-provider debug logging (MARKET_DEBUG=true)
+    if (process.env.MARKET_DEBUG === 'true') {
+      const firstTwoUrls = serviceResult.items.slice(0, 2).map(item => 
+        item.link || item.product_url || item.url || 'no_url'
+      );
+      logger.info({
+        provider: 'amazon',
+        enabled: true,
+        query: searchClean,
+        page,
+        country,
+        status: serviceResult.status,
+        items: serviceResult.items.length,
+        firstTwoUrls
+      }, '[market:amazon] debug results');
+    }
+
+    // Cap results to 10 items per provider - NO GATING, just limit
+    const cappedItems = serviceResult.items.slice(0, 10);
+
     // Observability hook: Service call complete
     logger.info({
       provider: 'amazon',
-      itemCount: serviceResult.items.length,
-      flags: { openaiEnabled, vettingEnabled },
-      willVet: serviceResult.items.length > 0 && shouldVetResults,
+      itemCount: cappedItems.length,
+      originalCount: serviceResult.items.length,
+      flags: { openaiEnabled, vettingEnabled: false, vettingDisabled: true },
+      willVet: false, // Always false for no-gating flow
       correlationId
     }, 'market:search:service_done');
 
-    let vettedItems;
+    let finalItems;
 
-    // Step 2: Call OpenAIManager Stage 2 for result vetting (if enabled and vehicle context available)
-    if (shouldVetResults && serviceResult.items.length > 0) {
+    // Step 2: SKIP VETTING - Direct normalization for no-gating flow 
+    if (false) { // Vetting completely disabled
       try {
         const vettingPayload = {
           vehicle,
@@ -225,7 +244,7 @@ async function search(req, res, next) {
         const vettingResult = await vetListings(vettingPayload);
         
         // Merge vetting results with original items (maintain order)
-        vettedItems = vettingResult.items.map(vettedItem => {
+        finalItems = vettingResult.items.map(vettedItem => {
           return normalizeItem(vettedItem, {
             isMatch: vettedItem.isMatch,
             confidence: vettedItem.confidence
@@ -233,14 +252,14 @@ async function search(req, res, next) {
         });
 
         // Observability hook: Vetting complete
-        const matches = vettedItems.filter(item => item.isMatch === true);
+        const matches = finalItems.filter(item => item.isMatch === true);
         const avgConfidence = matches.length > 0 
           ? matches.reduce((sum, item) => sum + item.confidence, 0) / matches.length 
           : null;
         
         logger.info({
           provider: 'amazon',
-          itemsVetted: vettedItems.length,
+          itemsVetted: finalItems.length,
           matches: matches.length,
           avgConfidence: Number.isFinite(avgConfidence) ? Number(avgConfidence.toFixed(2)) : null,
           correlationId
@@ -263,31 +282,32 @@ async function search(req, res, next) {
         }, 'amazon-controller:search:vetting-failed');
         
         // Graceful degradation: return items with null vetting fields
-        vettedItems = serviceResult.items.map(item => 
+        finalItems = cappedItems.map(item => 
           normalizeItem(item, { isMatch: null, confidence: null }, null)
-        );
+        ).filter(item => item.url && item.url.trim() !== '');
       }
     } else {
-      // No vetting - return items with null vetting fields
-      vettedItems = serviceResult.items.map(item => 
-        normalizeItem(item, { isMatch: null, confidence: null }, null)
-      );
+      // No vetting - normalize capped items directly (up to 10 items)
+      finalItems = cappedItems
+        .map(item => normalizeItem(item, { isMatch: null, confidence: null }, null))
+        .filter(item => item.url && item.url.trim() !== ''); // Drop items without valid URLs
     }
 
     // Step 3: Create controller telemetry
-    const controllerTelemetry = createControllerTelemetry(vettedItems, serviceResult.telemetry);
+    const controllerTelemetry = createControllerTelemetry(finalItems, serviceResult.telemetry);
     const totalLatency = Date.now() - startTime;
 
     logger.info({
       reqId,
       correlationId,
       ...controllerTelemetry,
-      vettingUsed: shouldVetResults,
+      vettingUsed: false, // Always false for no-gating flow
+      itemsReturned: finalItems.length,
       totalLatencyMs: totalLatency
     }, 'amazon-controller:search:success');
 
-    // Step 4: Return normalized DTO (never expose VIN)
-    res.status(200).json(vettedItems);
+    // Step 4: Return normalized DTO (never expose VIN) - capped to 10 with valid URLs
+    res.status(200).json(finalItems);
 
   } catch (error) {
     const totalLatency = Date.now() - startTime;
