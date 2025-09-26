@@ -22,6 +22,7 @@ const ebayRouter = require('./src/routes/ebay.routes.js');
 const temuRouter = require('./src/routes/temu.routes.js');
 const aliexpressRouter = require('./src/routes/aliexpress.routes.js');
 const madeinchinaRouter = require('./src/routes/madeinchina.routes.js');
+const marketplacesRouter = require('./src/routes/marketplaces.routes.js');
 const govRouter = require('./src/routes/gov.routes.js');
 // const carImageRoutes = require('./src/routes/carImage.js'); // Disabled for now
 const oemRoutes = require('./src/routes/oem.routes.js');
@@ -122,6 +123,7 @@ app.use('/api/ebay', ebayRouter);
 app.use('/api/temu', temuRouter);
 app.use('/api/aliexpress', aliexpressRouter);
 app.use('/api/madeinchina', madeinchinaRouter);
+app.use('/api/marketplaces', marketplacesRouter);
 app.use('/api/gov', govRouter);
 app.use('/api/oem', oemRoutes); // Now CommonJS compatible
 // app.use("/api/car-image", carImageRoutes); // Disabled for now
