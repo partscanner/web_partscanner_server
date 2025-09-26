@@ -88,18 +88,8 @@ const EbaySearchSchema = z.object({
     .optional()
     .transform(val => val?.length ? val : undefined),
 
-  vin: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .min(9, 'VIN must be at least 9 characters')
-    .max(20, 'VIN must be less than 20 characters')
-    .regex(
-      /^[A-HJ-NPR-Z0-9]+$/,
-      'VIN contains invalid characters (I, O, Q not allowed in VINs)'
-    )
-    .optional()
-    .transform(val => val?.length ? val : undefined)
+  // VIN is NOT accepted by marketplace endpoints for privacy protection
+  // vin field removed - marketplace endpoints should never receive VIN data
 });
 
 /**

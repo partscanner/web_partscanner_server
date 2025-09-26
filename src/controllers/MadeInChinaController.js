@@ -120,7 +120,7 @@ function createControllerTelemetry(vettedItems, serviceTelemetry) {
  * @param {string} [req.query.model] - Vehicle model (enables vetting)
  * @param {number} [req.query.year] - Vehicle year (enables vetting)
  * @param {string} [req.query.engine] - Vehicle engine specification (enables vetting)
- * @param {string} [req.query.vin] - Vehicle VIN (enables vetting, never logged)
+ * VIN is NOT accepted by marketplace endpoints for privacy protection
  * @param {Object} res - Express response
  * @param {Function} next - Express next function
  */
@@ -137,9 +137,18 @@ async function search(req, res, next) {
       make, 
       model, 
       year, 
-      engine, 
-      vin 
+      engine,
+      /* vin ignored for marketplace privacy */
     } = req.query;
+    
+    // VIN privacy protection - warn if VIN param present but ignore it
+    if (process.env.MARKET_DEBUG === 'true' && req.query.vin) {
+      logger.warn({ 
+        provider: 'madeinchina',
+        vinPresent: true,
+        vinMasked: `${req.query.vin.substring(0, 4)}****` 
+      }, 'vin param ignored by marketplace controller');
+    }
 
     // Log request start (privacy-safe)
     logger.info({
@@ -149,7 +158,7 @@ async function search(req, res, next) {
       page,
       country,
       hasVehicleContext: Boolean(make || model || year),
-      hasVin: Boolean(vin) // Log presence only
+      hasVin: false // VIN never accepted in marketplace endpoints
     }, 'madeinchina-controller:search:start');
 
     // Check feature flags - FORCE VETTING OFF for no-gating flow

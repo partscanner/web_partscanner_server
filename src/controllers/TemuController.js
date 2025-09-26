@@ -41,7 +41,7 @@ async function search(req, res, next) {
   const correlationId = req.headers['x-correlation-id'] || reqId;
 
   try {
-    // Extract validated parameters (including optional vehicle fields)
+    // Extract validated parameters (vehicle fields - NO VIN for marketplace privacy)
     const { 
       searchClean, 
       oemNumbers, 
@@ -51,16 +51,25 @@ async function search(req, res, next) {
       model, 
       year,
       engine,
-      vin
+      /* vin ignored for marketplace privacy */
     } = req.query;
+    
+    // VIN privacy protection - warn if VIN param present but ignore it
+    if (process.env.MARKET_DEBUG === 'true' && req.query.vin) {
+      logger.warn({ 
+        provider: 'temu',
+        vinPresent: true,
+        vinMasked: `${req.query.vin.substring(0, 4)}****` 
+      }, 'vin param ignored by marketplace controller');
+    }
 
-    // Build vehicle object if any vehicle fields provided
-    const vehicle = (make || model || year || engine || vin) ? {
+    // Build vehicle object - NEVER include VIN for marketplace endpoints
+    const vehicle = (make || model || year || engine) ? {
       make: make || undefined,
       model: model || undefined,
       year: year || undefined,
       engine: engine || undefined,
-      vin: vin || undefined
+      // vin: NEVER included in marketplace requests
     } : undefined;
 
     // Check feature flags - FORCE VETTING OFF for no-gating flow

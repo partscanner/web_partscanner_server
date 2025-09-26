@@ -9,7 +9,8 @@
     "test:e2e": "jest --runInBand tests/e2e/",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "smoke:cleanSearch": "node scripts/smoke-cleanSearch.js"
+    "smoke:cleanSearch": "node scripts/smoke-cleanSearch.js",
+    "test:vin-privacy": "node scripts/test-vin-privacy.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
