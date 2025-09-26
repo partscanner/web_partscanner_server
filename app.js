@@ -34,24 +34,30 @@ app.disable('etag');
 // Security and middleware setup
 app.use(helmet());
 
-// CORS allowlist configuration
-const raw = process.env.CORS_ORIGIN || '';
-const allowlist = raw.split(',').map(s => s.trim()).filter(Boolean);
+// Robust CORS configuration
+const allowed = (process.env.ALLOWED_ORIGINS || 'http://localhost:5173')
+  .split(',')
+  .map(s => s.trim());
 
 app.use(cors({
   origin(origin, cb) {
-    if (!origin) return cb(null, true); // curl/Postman
-    if (allowlist.includes(origin)) return cb(null, true);
-    return cb(new Error('Not allowed by CORS'));
+    if (!origin || allowed.includes(origin) || allowed.includes('*')) return cb(null, true);
+    return cb(new Error(`CORS: origin not allowed: ${origin}`));
   },
-  credentials: true,
-  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
-  allowedHeaders: ['Content-Type','Authorization']
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  credentials: false,
 }));
+
+// Preflight for all routes
 app.options('*', cors());
 app.use(express.json());
 app.use(requestLogger); // minimal request logs with requestId
 app.use(morgan('dev'));
+
+// Log CORS configuration on startup
+console.log('[CORS] ALLOWED_ORIGINS:', allowed.join(', '));
+console.log('----------------------------------------------------------------');
 
 // Environment configuration validation (for debugging)
 console.log('[ENV] AMAZON_RAPIDAPI_HOST present?', Boolean(process.env.AMAZON_RAPIDAPI_HOST));
@@ -87,39 +93,14 @@ console.log('----------------------------------------------------------------');
 app.head('/', (_req, res) => res.sendStatus(200));
 app.get('/', (_req, res) => res.send('OK carPartsSearcherBack'));
 
-// Global health endpoint - shows service status without detailed checks
-app.get('/health', (_req, res) => {
-  try {
-    // Check service enablement without making actual API calls
-    const amazonConfig = require('./src/config/amazon.config.js');
-    const ebayConfig = require('./src/config/ebay.config.js'); 
-    const temuConfig = require('./src/config/temu.config.js');
-    const aliexpressConfig = require('./src/config/aliexpress.config.js');
-    const madeinchinaConfig = require('./src/config/madeinchina.config.js');
-    const govConfig = require('./src/config/gov.config.js');
-
-    const services = {
-      amazon: amazonConfig.enabled ? 'enabled' : 'disabled',
-      ebay: ebayConfig.enabled ? 'enabled' : 'disabled',
-      temu: temuConfig.enabled ? 'enabled' : 'disabled',
-      aliexpress: aliexpressConfig.enabled ? 'enabled' : 'disabled',
-      madeinchina: madeinchinaConfig.enabled ? 'enabled' : 'disabled',
-      gov: govConfig.enabled ? 'enabled' : 'disabled'
-    };
-
-    res.json({ 
-      ok: true, 
-      services, 
-      timestamp: new Date().toISOString() 
-    });
-  } catch (error) {
-    // Fallback if config loading fails
-    res.json({ 
-      ok: true, 
-      services: { status: 'config_error' },
-      timestamp: new Date().toISOString() 
-    });
-  }
+// Stable /health endpoint
+app.get('/health', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({
+    ok: true,
+    services: { api: 'up' },
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // API routes mounting
