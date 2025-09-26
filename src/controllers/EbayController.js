@@ -285,7 +285,7 @@ function normalizeEbayItem(item, vettingResult = {}, matchedOEM = null) {
     priceValue: priceInfo.priceValue,
     currency: priceInfo.currency || item.currency || null,
     image: item.galleryURL || item.pictureURLLarge || item.image || null,
-    link: item.viewItemURL || item.itemURL || item.link || null,
+    url: item.viewItemURL || item.itemURL || item.link || null, // REQUIRED: direct product URL
     source: 'ebay',
     matchedOEM: matchedOEM || null,
     isMatch: vettingResult.isMatch || null,

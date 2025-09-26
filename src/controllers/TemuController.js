@@ -285,7 +285,7 @@ function normalizeTemuItem(item, vettingResult = {}, matchedOEM = null) {
     priceValue: priceInfo.priceValue,
     currency: priceInfo.currency || item.currency || null,
     image: item.image || item.goods_image || item.thumb || null,
-    link: item.goods_url || item.link || item.url || null,
+    url: item.goods_url || item.link || item.url || null, // REQUIRED: direct product URL
     source: 'temu',
     matchedOEM: matchedOEM || null,
     isMatch: vettingResult.isMatch || null,

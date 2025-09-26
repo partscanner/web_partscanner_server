@@ -82,6 +82,42 @@ async function search({ searchClean, oemNumbers, country, page }) {
       page: page || 1
     });
 
+    const url = `/search?${queryParams.toString()}`;
+    
+    // Debug logging for Temu API diagnosis (MARKET_DEBUG=true)
+    if (process.env.MARKET_DEBUG === 'true') {
+      const normalizedQuery = searchClean.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
+      logger.info({
+        service: 'temu',
+        debugMode: true,
+        env: {
+          hasApiKey: Boolean(temuConfig.apiKey),
+          keyMask: temuConfig.apiKey ? `***${temuConfig.apiKey.slice(-4)}` : 'MISSING',
+          baseURL: temuConfig.baseURL,
+          host: temuConfig.host
+        },
+        upstream: {
+          method: 'GET',
+          fullUrl: `${temuConfig.baseURL}${url}`,
+          path: url,
+          headers: {
+            'x-rapidapi-key': '***MASKED***',
+            'x-rapidapi-host': temuConfig.host
+          }
+        },
+        params: {
+          query: normalizedQuery,
+          country: country || 'US',
+          page: page || 1
+        },
+        queryNormalization: {
+          originalLength: searchClean.length,
+          normalizedLength: normalizedQuery.length,
+          hasNonAscii: searchClean !== normalizedQuery
+        }
+      }, 'temu-service:debug:upstream-request');
+    }
+
     logger.debug({
       service: 'temu',
       searchCleanLength: searchClean.length,
@@ -91,11 +127,46 @@ async function search({ searchClean, oemNumbers, country, page }) {
     }, 'temu-service:search:start');
 
     // Make HTTP request using shared HTTP client + circuit breaker
-    const response = await httpClient.get(`/search?${queryParams.toString()}`);
+    const response = await httpClient.get(url);
     
     // Parse response and extract items array with fallback field mapping
     const raw = response.data || response;
+    
+    // Debug logging for response analysis (MARKET_DEBUG=true)
+    if (process.env.MARKET_DEBUG === 'true') {
+      const responseKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
+      logger.info({
+        service: 'temu',
+        debugMode: true,
+        response: {
+          status: response.status,
+          isArray: Array.isArray(raw),
+          topLevelKeys: responseKeys,
+          hasData: Boolean(raw && raw.data),
+          hasResults: Boolean(raw && raw.results),
+          hasItems: Boolean(raw && raw.items),
+          dataType: Array.isArray(raw?.data) ? `data[${raw.data.length}]` : 
+                   Array.isArray(raw?.results) ? `results[${raw.results.length}]` :
+                   Array.isArray(raw?.items) ? `items[${raw.items.length}]` : 'unknown'
+        }
+      }, 'temu-service:debug:response');
+    }
+    
     const items = extractItemsFromTemuResponse(raw);
+    
+    // Debug logging for final results (MARKET_DEBUG=true)
+    if (process.env.MARKET_DEBUG === 'true') {
+      logger.info({
+        service: 'temu',
+        debugMode: true,
+        finalResults: {
+          itemCount: items.length,
+          firstTwoUrls: items.slice(0, 2).map(item => 
+            item.goods_url || item.link || item.url || 'no_url'
+          )
+        }
+      }, 'temu-service:debug:final-results');
+    }
 
     const telemetry = createServiceTelemetry({ searchClean, oemNumbers, country, page }, startTime);
 

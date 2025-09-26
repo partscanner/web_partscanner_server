@@ -46,6 +46,10 @@ const OPENAI_MODE = process.env.OPENAI_MODE || 'mock'; // mock | live | recorded
 // OpenAI mode configured
 const OPENAI_USE_WEB_SEARCH = process.env.OPENAI_USE_WEB_SEARCH !== 'false'; // Default true
 
+// Feature flags for cleanSearch flow
+const OEM_SEARCH_ENABLED = process.env.OEM_SEARCH_ENABLED !== 'false'; // Default true
+const QUERY_NORMALIZER_ENABLED = process.env.QUERY_NORMALIZER_ENABLED === 'true'; // Default false
+
 // Initialize caches for OEM resolution and listings vetting
 const oemCache = getCache({ defaultTtl: 10 * 60 * 1000, maxSize: 1000 });
 const vettingCache = getCache({ defaultTtl: 3 * 60 * 1000, maxSize: 500 }); // 3 minute TTL
@@ -203,17 +207,18 @@ function createFallbackCleanSearch(vehicle, userQuery) {
 }
 
 /**
- * Stage 1: OEM Resolution with comprehensive production logic
- * Resolves vehicle + user query to single best OEM part number and clean search phrase
+ * Stage 1: OEM Resolution OR CleanSearch Normalization (configurable)
+ * When OEM_SEARCH_ENABLED=true: Resolves vehicle + user query to OEM part number and clean search phrase
+ * When OEM_SEARCH_ENABLED=false: Normalizes to cleanSearch only (no OEM extraction)
  * 
- * @param {Object} payload - OEM resolution input
+ * @param {Object} payload - OEM resolution or cleanSearch normalization input
  * @param {Object} payload.vehicle - Vehicle context (make, model, year, engine?, vin?)
  * @param {string} payload.userQuery - Raw user search query
  * @param {string} [payload.locale] - Optional locale hint (e.g., 'he-IL')
  * @param {string} [payload.evidenceJson='{}'] - Optional external evidence JSON string
  * @param {string} [payload.correlationId] - Optional correlation ID for tracing
  * @returns {Promise<Object>} Stage 1 DTO
- * @returns {string|null} returns.partNumber - Resolved OEM part number or null
+ * @returns {string|null} returns.partNumber - Resolved OEM part number or null (always null when OEM disabled)
  * @returns {string} returns.cleanSearch - Normalized marketplace search phrase
  * @returns {string} returns.translated - Hebrew + English translation or empty string
  * @returns {number} returns.confidence - Confidence score 0.00-1.00
@@ -262,14 +267,54 @@ async function resolveOEM(payload) {
     promptVersion
   }, 'openai-manager:resolve-oem:start');
 
-  // Handle disabled mode
+  // Check feature flags
+  const useOemSearch = OEM_SEARCH_ENABLED && currentEnabled;
+  const useQueryNormalizer = QUERY_NORMALIZER_ENABLED && currentEnabled;
+  
+  logger.info({
+    oemSearchEnabled: useOemSearch,
+    queryNormalizerEnabled: useQueryNormalizer,
+    mode: currentMode
+  }, 'openai-manager:resolve-oem:mode-selection');
+
+  // Handle cleanSearch-only mode
+  if (!currentEnabled || (!useOemSearch && useQueryNormalizer)) {
+    logger.info({ 
+      mode: !currentEnabled ? 'openai_disabled' : 'cleanSearch_only',
+      oemSearch: useOemSearch,
+      queryNormalizer: useQueryNormalizer
+    }, 'openai-manager:resolve-oem:cleanSearch-mode');
+    
+    if (!currentEnabled) {
+      const fallbackSearch = createFallbackCleanSearch(vehicle, normalizedQuery);
+      return {
+        partNumber: null,
+        cleanSearch: fallbackSearch,
+        translated: '',
+        confidence: 0.00
+      };
+    }
+    
+    // Use cleanSearch normalization flow
+    const result = await performCleanSearchNormalization({
+      vehicle,
+      userQuery: normalizedQuery,
+      locale,
+      hasVin,
+      vinHash,
+      startTime
+    });
+    
+    return result;
+  }
+  
+  // Handle completely disabled mode
   if (!currentEnabled) {
     logger.info({ 
       mode: 'disabled',
     }, 'openai-manager:resolve-oem:fallback');
     
-    const fallbackSearch = `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'} OEM genuine`
-      .replace(/\s+/g, ' ').trim();
+    const fallbackSearch = createFallbackCleanSearch(vehicle, normalizedQuery);
     
     // Log telemetry for disabled mode
     logger.info({
@@ -1354,6 +1399,443 @@ async function applyVettingGuardrails(result, context) {
   }
 
   return guardedResult;
+}
+
+/**
+ * Perform cleanSearch normalization using OpenAI (when OEM extraction is disabled)
+ * @param {Object} params - Normalization parameters
+ * @param {Object} params.vehicle - Vehicle context
+ * @param {string} params.userQuery - User search query
+ * @param {string} [params.locale] - Locale hint
+ * @param {boolean} params.hasVin - VIN availability
+ * @param {string} [params.vinHash] - VIN hash for caching
+ * @param {number} params.startTime - Request start time
+ * @returns {Promise<Object>} CleanSearch result with no partNumber
+ */
+async function performCleanSearchNormalization(params) {
+  const { vehicle, userQuery, locale, hasVin, vinHash, startTime } = params;
+  const currentMode = process.env.OPENAI_MODE || 'mock';
+  const model = process.env.OPENAI_MODEL || 'gpt-4o';
+  const maxTokens = Number(process.env.OPENAI_MAX_OUTPUT_TOKENS || 2000);
+  
+  // Detect Hebrew text
+  const hebrewDetected = hasHebrew(userQuery);
+  
+  logger.info({
+    cleanSearchMode: true,
+    vehicle: {
+      make: vehicle?.make,
+      model: vehicle?.model,
+      year: vehicle?.year,
+      hasEngine: Boolean(vehicle?.engine),
+      hasVin: hasVin
+    },
+    userQueryLength: userQuery.length,
+    hebrewDetected,
+    mode: currentMode
+  }, 'openai-manager:cleanSearch-normalization:start');
+
+  try {
+    // Generate cache key for cleanSearch
+    const cacheKey = makeCacheKey({
+      vehicle,
+      vinHash,
+      userQuery,
+      mode: 'cleanSearch',
+      promptVer: 'cleanSearch-v1.0'
+    });
+    
+    // Check cache first
+    const cached = await oemCache.get(cacheKey);
+    if (cached) {
+      logger.debug({ cacheKey, cached: true }, 'openai-manager:cleanSearch:cache-hit');
+      
+      // Log telemetry for cache hit
+      logger.info({
+        cleanSearch_attempted: true,
+        confidence: cached.confidence,
+        with_vin: hasVin,
+        cache_hit: true,
+        latency_ms: Date.now() - startTime
+      }, 'openai-manager:cleanSearch:telemetry');
+      
+      return cached;
+    }
+
+    // Load cleanSearch system prompt
+    const systemPromptPath = path.join(__dirname, 'prompts', 'cleanSearch.system.prompt.txt');
+    const systemPrompt = fs.readFileSync(systemPromptPath, 'utf8');
+
+    // Build user prompt for cleanSearch normalization
+    const userPrompt = buildCleanSearchUserMessage({
+      vehicle,
+      userQuery: normalizeHebrew(userQuery),
+      hebrewDetected
+    });
+
+    // Privacy-safe logging
+    const maskedVin = vehicle?.vin ? `${vehicle.vin.substring(0, 4)}****` : 'none';
+    
+    logger.debug({
+      vehicleData: {
+        make: vehicle?.make,
+        model: vehicle?.model, 
+        year: vehicle?.year,
+        hasEngine: Boolean(vehicle?.engine),
+        hasVin: Boolean(vehicle?.vin)
+      },
+      userQuery: userQuery,
+      hebrewDetected,
+      vinMasked: maskedVin,
+      cleanSearchMode: true
+    }, 'openai-manager:cleanSearch-prompt-built');
+
+    // Call OpenAI Service for cleanSearch normalization
+    const response = await makeCleanSearchRequest({
+      systemPrompt,
+      userPrompt,
+      model,
+      maxTokens,
+      maskedVin
+    });
+
+    let result = await processCleanSearchResponse(response, vehicle);
+    
+    // Log the result
+    logger.info({
+      cleanSearch: result.cleanSearch,
+      hasTranslation: Boolean(result.translated),
+      confidence: result.confidence,
+      vinMasked: maskedVin
+    }, 'openai-manager:cleanSearch-result-parsed');
+
+    // Apply basic guardrails for cleanSearch
+    result = await applyCleanSearchGuardrails(result, {
+      vehicle,
+      userQuery,
+      hasVin,
+      vinHash,
+    });
+
+    // Always set partNumber to null in cleanSearch mode
+    result.partNumber = null;
+
+    // Round confidence to 2 decimals
+    result.confidence = Math.round(result.confidence * 100) / 100;
+
+    // Cache the result
+    await oemCache.set(cacheKey, result);
+    
+    logger.debug({ 
+      cacheKey,
+      cached: true,
+    }, 'openai-manager:cleanSearch:cache-set');
+
+    // Log comprehensive telemetry
+    logger.info({
+      cleanSearch_attempted: true,
+      confidence: result.confidence,
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: Date.now() - startTime,
+      has_translation: Boolean(result.translated)
+    }, 'openai-manager:cleanSearch:telemetry');
+
+    logger.info({
+      cleanSearchLength: result.cleanSearch?.length || 0,
+      confidence: result.confidence,
+      hasTranslation: Boolean(result.translated),
+      vinHash: vinHash || 'none',
+      latencyMs: Date.now() - startTime
+    }, 'openai-manager:cleanSearch:success');
+
+    return result;
+
+  } catch (error) {
+    logger.error({
+      error: error.message,
+      code: error.code,
+      vinHash: vinHash || 'none',
+      latencyMs: Date.now() - startTime
+    }, 'openai-manager:cleanSearch:error');
+
+    // Log error telemetry
+    logger.info({
+      cleanSearch_attempted: true,
+      confidence: 0.00,
+      with_vin: hasVin,
+      cache_hit: false,
+      latency_ms: Date.now() - startTime,
+      error_code: error.code || 'UNKNOWN'
+    }, 'openai-manager:cleanSearch:telemetry');
+
+    // Return fallback result instead of throwing
+    return {
+      partNumber: null,
+      cleanSearch: createFallbackCleanSearch(vehicle, userQuery),
+      translated: '',
+      confidence: 0.0
+    };
+  }
+}
+
+/**
+ * Build user message for cleanSearch normalization
+ * @param {Object} params - User message parameters
+ * @param {Object} params.vehicle - Vehicle context
+ * @param {string} params.userQuery - User search query
+ * @param {boolean} params.hebrewDetected - Whether Hebrew was detected
+ * @returns {string} User prompt for cleanSearch normalization
+ */
+function buildCleanSearchUserMessage(params) {
+  const { vehicle, userQuery, hebrewDetected } = params;
+  
+  const hebrewNote = hebrewDetected ? ' (Hebrew text detected - provide translation)' : '';
+  
+  return `## Vehicle Information
+- Make: ${vehicle?.make || 'Not specified'}
+- Model: ${vehicle?.model || 'Not specified'}
+- Year: ${vehicle?.year || 'Not specified'}
+- Engine: ${vehicle?.engine || 'Not specified'}
+- Submodel: ${vehicle?.submodel || 'Not specified'}
+
+## User Query
+"${userQuery}"${hebrewNote}
+
+## Task
+Convert the vehicle context and user query into a clean English search phrase. Format as: "<Make> <Model> <Year> <userQueryEnglish> <Engine>[ <Submodel?>]". Return valid JSON with cleanSearch, translated, and confidence fields.`;
+}
+
+/**
+ * Make cleanSearch normalization request to OpenAI Service
+ * @param {Object} params - Request parameters
+ * @returns {Promise<Object>} OpenAI service response
+ */
+async function makeCleanSearchRequest(params) {
+  const {
+    systemPrompt,
+    userPrompt,
+    model,
+    maxTokens,
+    maskedVin = 'none'
+  } = params;
+
+  const currentMode = process.env.OPENAI_MODE || 'mock';
+  
+  // Mock response for non-live modes
+  if (currentMode !== 'live') {
+    const mockResponse = {
+      status: 'completed',
+      output: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            cleanSearch: "Mock clean search phrase",
+            translated: "",
+            confidence: 0.75
+          })
+        }
+      ],
+      usage: { input_tokens: 100, output_tokens: 50 },
+      latencyMs: 100,
+      usedWebSearch: false
+    };
+    
+    logger.debug({
+      mode: currentMode,
+      mockResponseLength: JSON.stringify(mockResponse).length,
+      vinMasked: maskedVin,
+      cleanSearchMode: true
+    }, 'openai-service:mock-cleanSearch');
+    
+    return mockResponse;
+  }
+
+  // Prepare input array for Responses API
+  const input = [
+    {
+      role: 'system',
+      content: systemPrompt
+    },
+    {
+      role: 'user', 
+      content: userPrompt
+    }
+  ];
+
+  const response = await OpenAIService.responses.create({
+    model,
+    max_output_tokens: maxTokens,
+    text: {
+      format: {
+        type: "json_schema",
+        name: "cleanSearch_normalization",
+        schema: {
+          "type": "object",
+          "properties": {
+            "cleanSearch": { "type": "string" },
+            "translated": { "type": "string" },
+            "confidence": { "type": "number" }
+          },
+          "required": ["cleanSearch", "translated", "confidence"],
+          "additionalProperties": false
+        },
+        "strict": true
+      }
+    },
+    input // Use input array for Responses API
+  });
+
+  // Log successful call with privacy-safe metadata
+  logger.info({ 
+    model,
+    maxTokens,
+    vinMasked: maskedVin,
+    hasSystemPrompt: Boolean(systemPrompt),
+    hasUserPrompt: Boolean(userPrompt),
+    responseLatency: response.latencyMs || 0,
+    cleanSearchMode: true
+  }, 'openai-manager:cleanSearch-request-complete');
+
+  return response;
+}
+
+/**
+ * Process OpenAI cleanSearch response and validate schema
+ * @param {Object} response - Raw OpenAI service response  
+ * @param {Object} vehicle - Vehicle context for logging
+ * @returns {Promise<Object>} Parsed and validated cleanSearch result
+ */
+async function processCleanSearchResponse(response, vehicle) {
+  // Parse JSON response
+  const parseResult = safeParseAiJson(response);
+  if (!parseResult.ok) {
+    throw new AppError('AI_OUTPUT_EMPTY', 502, `CleanSearch JSON parse failed: ${parseResult.error}`, {
+      vehicle: `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'}`
+    });
+  }
+
+  // Validate basic structure (simpler than OEM schema)
+  const result = parseResult.value;
+  
+  if (!result.cleanSearch || typeof result.cleanSearch !== 'string') {
+    throw new AppError('AI_SCHEMA_MISMATCH', 422, 'CleanSearch validation failed: cleanSearch field is required', {
+      vehicle: `${vehicle?.make || 'unknown'} ${vehicle?.model || 'unknown'} ${vehicle?.year || 'unknown'}`
+    });
+  }
+  
+  // Ensure required fields have defaults
+  result.translated = result.translated || '';
+  result.confidence = typeof result.confidence === 'number' ? result.confidence : 0.75;
+  
+  return result;
+}
+
+/**
+ * Apply guardrails to cleanSearch results
+ * @param {Object} result - Parsed cleanSearch result
+ * @param {Object} context - Validation context
+ * @returns {Promise<Object>} Validated result with applied guardrails
+ */
+async function applyCleanSearchGuardrails(result, context) {
+  const { vehicle, userQuery, hasVin, vinHash } = context;
+  
+  // Ensure cleanSearch is always valid and searchable
+  const vehicleParts = [vehicle?.make, vehicle?.model, String(vehicle?.year)].filter(Boolean);
+  const searchLower = result.cleanSearch.toLowerCase();
+  
+  const missingParts = vehicleParts.filter(part => 
+    !searchLower.includes(String(part).toLowerCase())
+  );
+  
+  // Patch cleanSearch if vehicle info is missing
+  if (missingParts.length > 0 || !result.cleanSearch || result.cleanSearch.trim().length < 3) {
+    logger.warn({ 
+      originalSearch: result.cleanSearch,
+      missingParts,
+      cleanSearchMode: true
+    }, 'openai-manager:cleanSearch-guardrail:search-missing-vehicle-or-invalid');
+    
+    // Create enhanced search with vehicle context + user query
+    let fallbackTerms = [];
+    
+    // Add vehicle information
+    if (vehicleParts.length > 0) {
+      fallbackTerms.push(...vehicleParts);
+    }
+    
+    // Extract meaningful words from user query
+    const queryWords = userQuery
+      .toLowerCase()
+      .replace(/[^\w\s]/g, ' ')
+      .split(/\s+/)
+      .filter(word => word.length > 2 && !['the', 'for', 'and', 'with', 'part', 'parts'].includes(word));
+    
+    if (queryWords.length > 0) {
+      fallbackTerms.push(...queryWords.slice(0, 3)); // Take up to 3 meaningful words
+    }
+    
+    // Add engine if available
+    if (vehicle?.engine) {
+      fallbackTerms.push(vehicle.engine);
+    }
+    
+    // Add submodel if available
+    if (vehicle?.submodel) {
+      fallbackTerms.push(vehicle.submodel);
+    }
+    
+    // Build the patched search
+    const patchedSearch = fallbackTerms.join(' ');
+    const originalSearch = result.cleanSearch;
+    result.cleanSearch = patchedSearch.replace(/\s+/g, ' ').trim();
+    
+    logger.info({
+      originalSearch,
+      patchedSearch: result.cleanSearch,
+      fallbackUsed: true,
+      cleanSearchMode: true
+    }, 'openai-manager:cleanSearch-guardrail:search-patched-always-valid');
+  }
+
+  // Validate confidence bounds
+  if (typeof result.confidence !== 'number' || result.confidence < 0 || result.confidence > 1) {
+    logger.warn({
+      invalidConfidence: result.confidence,
+      cleanSearchMode: true
+    }, 'openai-manager:cleanSearch-guardrail:invalid-confidence');
+    
+    // Default to medium confidence for cleanSearch
+    result.confidence = 0.75;
+  }
+  
+  // Ensure confidence is never 0.0 for cleanSearch (as per requirements)
+  if (result.confidence === 0.0) {
+    result.confidence = 0.60;
+  }
+
+  // Ensure no VIN exposure in any output field
+  const vinPattern = vehicle?.vin ? new RegExp(vehicle.vin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') : null;
+  
+  if (vinPattern) {
+    ['cleanSearch', 'translated'].forEach(field => {
+      if (result[field] && typeof result[field] === 'string' && vinPattern.test(result[field])) {
+        logger.error({
+          field,
+          vinExposed: true,
+          cleanSearchMode: true
+        }, 'openai-manager:cleanSearch-guardrail:vin-exposure-detected');
+        
+        // Remove VIN from the field
+        result[field] = result[field].replace(vinPattern, '[VIN_REDACTED]');
+        
+        // Reduce confidence due to privacy violation
+        result.confidence = Math.max(0.60, result.confidence - 0.2);
+      }
+    });
+  }
+
+  return result;
 }
 
 module.exports = {

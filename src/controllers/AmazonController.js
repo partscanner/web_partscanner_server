@@ -44,7 +44,7 @@ function normalizeItem(item, vettingResult = {}, matchedOEMOverride = null) {
     priceValue: priceInfo.priceValue,
     currency: priceInfo.currency || item.currency || null,
     image: item.image || item.product_photo || item.thumbnail || null,
-    link: item.link || item.product_url || item.url || null,
+    url: item.link || item.product_url || item.url || null, // REQUIRED: direct product URL
     source: 'amazon',
     
     // Vetting fields - use overrides first, then item values, then null
