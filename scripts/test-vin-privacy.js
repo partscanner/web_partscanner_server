@@ -178,9 +178,7 @@ async function runVinPrivacyTests() {
   
   // Test 2-4: Marketplace endpoints VIN privacy (enabled providers only)
   const testProviders = [
-    { name: 'Amazon', path: '/api/amazon/search' },
-    { name: 'eBay', path: '/api/ebay/search' },
-    { name: 'Made-in-China', path: '/api/madeinchina/search' }
+    // Legacy provider endpoints have been removed - VIN privacy handled by aggregator
   ];
   
   for (const provider of testProviders) {
@@ -192,8 +190,7 @@ async function runVinPrivacyTests() {
   
   // Test 5-6: Disabled providers should still protect VIN (503 but no VIN leakage)
   const disabledProviders = [
-    { name: 'Temu (disabled)', path: '/api/temu/search' },
-    { name: 'AliExpress (disabled)', path: '/api/aliexpress/search' }
+    // Legacy provider endpoints have been removed - all marketplace access via aggregator
   ];
   
   for (const provider of disabledProviders) {

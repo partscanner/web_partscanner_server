@@ -2,9 +2,16 @@
 
 ## Overview
 
-Intelligent automotive parts search platform with AI-powered OEM resolution and marketplace vetting.
+Intelligent automotive parts search platform with AI-powered clean search generation and marketplace aggregation.
 
-**Flow:**
+**Primary Flow (Aggregated Search):**
+1) **POST /api/marketplaces** — Vehicle data + user query → clean search terms via OpenAI
+2) **Parallel marketplace search** — Amazon, eBay, Temu, AliExpress, Made-in-China  
+3) **Raw response logging** — Full provider payloads logged for debugging
+4) **Unified results** — Up to 10 items per provider with direct product URLs
+5) **Graceful error handling** — Individual provider failures don't break the request
+
+**Legacy Flow (OEM Resolution):**
 1) **Vehicle resolve** (GOV IL) — Optional Israeli license plate → vehicle details
 2) **Stage 1 (OpenAI)** — Extract OEM number + clean English search phrase  
 3) **Marketplaces** (Amazon/eBay/Temu/AliExpress) — Search with clean phrase
@@ -20,6 +27,48 @@ Intelligent automotive parts search platform with AI-powered OEM resolution and 
 **CommonJS codebase** — All modules use `require()` and `module.exports`.
 
 ## Key Endpoints
+
+### Aggregated Marketplace Search ⭐ NEW
+```http
+POST /api/marketplaces
+Content-Type: application/json
+
+{
+  "maker": "KIA",
+  "model": "SPORTAGE",
+  "year": 2017,
+  "engine": "G4FJ",
+  "userQuery": "oil pump"
+}
+
+→ 200 OK
+{
+  "cleanSearch": "KIA SPORTAGE 2017 oil pump G4FJ",
+  "translated": "oil pump",
+  "results": {
+    "amazon": [{ "url": "...", "title": "...", "price": 124.99, "currency": "USD", "source": "amazon" }],
+    "ebay": [{ "url": "...", "title": "...", "price": 98.50, "currency": "USD", "source": "ebay" }],
+    "temu": [],
+    "aliexpress": [],
+    "madeinchina": [{ "url": "...", "title": "...", "price": 75.00, "currency": "USD", "source": "madeinchina" }]
+  },
+  "errors": {
+    "temu": "disabled",
+    "aliexpress": "disabled"
+  },
+  "reqId": "uuid-string"
+}
+```
+
+**Key Features:**
+- ✅ **VIN-free design** - No personal identifiers accepted or processed
+- ✅ **Exact template format** - CleanSearch follows: `{MAKER} {MODEL} {YEAR} {PART} {ENGINE}{SUBMODEL?}`
+- ✅ **Graceful provider failures** - Individual provider errors don't fail the request
+- ✅ **Hebrew support** - Automatic translation to English for search optimization
+- ✅ **Parallel processing** - All enabled providers queried simultaneously
+- ✅ **Raw response logging** - Full provider payloads logged when MARKET_DEBUG=true
+- ✅ **Feature flag control** - MARKET_*_ENABLED flags control which providers are used
+- ✅ **Legacy deprecation** - Old provider endpoints return 410 Gone
 
 ### Vehicle Lookup (GOV IL)
 ```http
@@ -120,7 +169,10 @@ GET /health
 - `OPENAI_MODE` — `mock|live|recorded` (default: mock in dev/CI)
 
 **Marketplace Control:**
-- `MARKET_AMAZON_ENABLED`, `MARKET_EBAY_ENABLED`, `MARKET_TEMU_ENABLED`, `MARKET_ALI_EXPRESS_ENABLED`
+- `MARKET_AMAZON_ENABLED`, `MARKET_EBAY_ENABLED`, `MARKET_TEMU_ENABLED`, `MARKET_ALI_EXPRESS_ENABLED`, `MARKET_MADE_IN_CHINA_ENABLED`
+- `OEM_SEARCH_ENABLED` — Enable/disable OEM extraction (default: false for clean search only)
+- `QUERY_NORMALIZER_ENABLED` — Enable query normalization features  
+- `MARKET_DEBUG` — Enhanced marketplace logging
 
 **GOV IL Vehicle Control:**
 - `GOV_API_ENABLED` — Enable Israeli vehicle lookup (default: true)
@@ -134,9 +186,10 @@ GET /health
 ## Security & Privacy
 
 **VIN Handling:**
-- VIN is optional input; **never logged or returned** in responses
-- Internally hashed only (SHA256 truncated to 16 chars) when needed
-- Raw VIN never appears in logs, prompts, or API responses
+- VIN is optional input for OEM endpoints only; **never accepted by marketplace aggregation**
+- **Never logged or returned** in responses for privacy protection
+- Internally hashed only (SHA256 truncated to 16 chars) when needed for OEM resolution
+- Raw VIN never appears in logs, prompts, or downstream marketplace calls
 
 **Structured Logging:**
 - All requests have correlation IDs for tracing

@@ -1,179 +1,279 @@
-# backendArquitectureRules
-
 Purpose
 
-* This file defines the non-negotiable architecture rules for the carParts backend (Node.js + Express). Cursor, reviewers, and contributors must adhere to these rules in every change.
+This file defines the non-negotiable architecture rules for the carParts backend (Node.js + Express). Cursor, reviewers, and contributors must adhere to these rules in every change.
 
 Core Principles
 
-1. Single Responsibility at every layer (Routes → Controllers → Managers → Services → Integrations → Utils).
-2. Separation of Concerns: business decisions live in Managers, IO lives in Services/Integrations, HTTP lives in Controllers/Routes.
-3. Deterministic Contracts: inputs/outputs are stable, validated at the edges, and versioned if changed.
-4. Fail Fast, Fail Loud: strict validation, explicit errors, consistent error codes.
-5. Observability First: structured logs, metrics, and traceable request IDs.
-6. Environment-Driven Behavior: feature flags control external calls, mocks, and strategies.
-7. Security by Default: never log secrets/PII, sanitize all inputs, and bound all external calls.
+Single Responsibility at every layer (Routes → Controllers → Managers → Services → Integrations → Utils).
+
+Separation of Concerns: business decisions live in Managers; IO in Services/Integrations; HTTP in Controllers/Routes.
+
+Deterministic Contracts: inputs/outputs are stable, validated at the edges, and versioned if changed.
+
+Fail Fast, Fail Loud: strict validation, explicit errors, consistent error codes.
+
+Observability First: structured logs, metrics, and traceable request IDs.
+
+Environment-Driven Behavior: feature flags control external calls, mocks, and strategies.
+
+Security by Default: never log secrets/PII, sanitize inputs, and bound all external calls.
 
 High-Level Layer Responsibilities
 
-* Routes (HTTP mapping only)
+Routes (HTTP mapping only)
 
-  * Define endpoints and HTTP verbs.
-  * Attach validation middleware (schemas) and call a single Controller method.
-  * No business logic, no external calls, no try/catch (use async wrapper).
+Define endpoints and HTTP verbs.
 
-* Controllers (request orchestration)
+Attach validation middleware (schemas) and call a single Controller method.
 
-  * Orchestrate a single use case per handler.
-  * Translate validated HTTP input into domain input.
-  * Call exactly one Manager (preferred) or Service façade.
-  * Choose HTTP status codes and return a normalized response shape.
-  * Never build prompts or call external APIs directly.
+No business logic, no external calls, no try/catch (use async wrapper).
 
-* Managers (domain intelligence & policy)
+Controllers (request orchestration)
 
-  * Own business decisions, strategies, guardrails, and post-processing.
-  * For the OEM flow, the OpenAIManager decides: prompt strategy, response schema, guardrails, confidence thresholds, fallbacks, caching policy, and whether to call OpenAI at all.
-  * Managers may call Services and Integrations to fetch data, but must not perform raw HTTP themselves.
-  * Managers must be deterministic and reproducible under the same flags and inputs.
+Orchestrate a single use case per handler.
 
-* Services (IO execution only)
+Translate validated HTTP input into domain input.
 
-  * Single purpose: perform IO to a single external system (OpenAI, DataGov, Amazon, eBay, Temu) using payloads already prepared by Managers.
-  * Implement timeouts, retries with backoff where safe, and expose typed (documented) errors.
-  * No prompt building, no business rules, no response ranking/deduplication.
+Call exactly one Manager (preferred) or a Service façade.
 
-* Integrations (thin API clients)
+Choose HTTP status codes and return a normalized response shape.
 
-  * Thin adapters for external APIs (REST/SDK). Construct URLs/headers and return raw JSON (or a minimal normalized form) without domain rules.
-  * Do not cache or decide business policy.
+Never build prompts or call external APIs directly.
 
-* Prompts (pure helpers)
+Managers (domain policy)
 
-  * Pure functions that build strings/objects used by Managers. No IO, no state, no environment reads.
+Own business decisions, strategies, guardrails, and post-processing.
 
-* Schemas (validation at the edges)
+Current architecture: MarketplacesManager builds the canonical cleanSearch and orchestrates parallel calls to providers (Amazon, eBay, Made-in-China), aggregating results and errors.
 
-  * Validate all HTTP inputs (body/query/params) in routes.
-  * Services assume inputs are valid and do not re-validate.
+May call Services and Integrations, but must not perform raw HTTP.
 
-* Utils
+Must be deterministic and reproducible under the same flags and inputs.
 
-  * Stateless, deterministic helpers (string normalization, regex for OEM format, Hebrew detection). No IO, no environment usage.
+Services (IO execution only)
 
-Request Lifecycle (OEM Extraction Example)
+Perform IO to a single external system (Amazon, eBay, Made-in-China) using payloads already prepared by Managers.
 
-1. Route receives POST /api/oem/extract and validates payload.
-2. Controller calls OpenAIManager.extractOEMDecision(input).
-3. OpenAIManager chooses strategy, builds prompt & JSON schema, checks feature flags, consults cache, and calls OpenAIService.execute(payload) if enabled.
-4. OpenAIManager post-processes (OEM cleanup, dedupe, confidence scoring, guardrails), writes cache, and returns a normalized DTO.
-5. Controller maps to HTTP 200 (or appropriate 4xx/5xx via centralized error handler).
+Implement timeouts, retries with backoff where safe, and expose typed, documented errors.
 
-OpenAI Manager–First Rules (Critical)
+No business rules, ranking, or “smart” deduplication.
 
-* The OpenAIManager owns: strategy selection, prompt/schema construction, guardrails, post-processing, caching, and fallbacks.
-* OpenAIService is transport-only: it executes the prepared payload against the API and returns the raw response (with timeout/retries/CB).
-* Controllers and Routes must never:
+Integrations (thin API clients)
 
-  * Build prompts,
-  * Call OpenAI directly, or
-  * Implement guardrails.
+Thin adapters for external APIs (REST/SDK). Construct URLs/headers and return raw JSON (or minimally normalized) with no domain rules.
 
-Feature Flags & Environment Rules
+No caching and no business policy decisions.
 
-* OPENAI\_ENABLED: when false, OpenAIManager must not call the API and must return a deterministic fallback (mock or “insufficient grounding”).
-* OPENAI\_MODE: live | mock | recorded. Controls how OpenAIManager obtains responses.
-* OPENAI\_MODEL, OPENAI\_TIMEOUT\_MS, OPENAI\_RETRIES, OPENAI\_CIRCUIT\_\*: configure OpenAIService transport only.
-* USE\_WEB\_SEARCH (if applicable): gate any supplementary web search.
+Schemas (validation at the edges)
+
+Validate all HTTP inputs (body/query/params) in routes.
+
+Services assume inputs are valid and do not re-validate.
+
+Utils
+
+Stateless, deterministic helpers (e.g., cleanSearch builder, string normalization). No IO, no environment reads.
+
+Request Lifecycle (Marketplaces Search — Current)
+
+Route receives POST /api/marketplaces and validates payload (vehicle/parts optional, translated optional, userQuery, etc.).
+
+Controller calls MarketplacesManager.search(payload).
+
+MarketplacesManager:
+
+Normalizes parts and builds the canonical cleanSearch:
+FORMAT: Maker Model Year Submodel EngineName UserQueryEn
+RULES:
+• English only.
+• No commas, no hyphens.
+• Exactly six “slots” separated by single spaces.
+• If a slot is missing, leave it empty to preserve order (double space may appear).
+
+Uses req.body.translated as the English userQuery when the original is not ASCII.
+
+Launches parallel calls to provider Services with the correct paths/params.
+
+Aggregates {results, errors} and returns a normalized DTO with cleanSearch, final parts, and reqId.
+
+Controller maps to HTTP 200 (or 4xx/5xx via centralized error handler).
+
+Canonical cleanSearch Rules (Critical)
+
+Backend does not translate. It trusts req.body.translated (chat/client layer handles translation).
+
+cleanSearch must be English, contain no commas or hyphens, and follow six fixed slots:
+Maker Model Year Submodel EngineName UserQueryEn
+
+Missing slots are left blank (kept as empty spaces), order preserved.
+
+Examples:
+KIA SPORTAGE 2017 G4FJ oil pump
+ALFA ROMEO 159 2009 939A5000 brakes
+
+Feature Flags & Environment (Updated)
+
+No OpenAI in backend (no OEM stage, no vetting). Backend does not build prompts or call LLMs.
+
+Required secrets:
+• RAPIDAPI_KEY
+
+Provider configuration via env (examples):
+• AMZ_SEARCH_PATH=/search
+• AMZ_SEARCH_QUERY_PARAM=query
+• AMZ_COUNTRY_PARAM=country
+• EBAY_SEARCH_PATH=/ebay_search
+• EBAY_SEARCH_QUERY_PARAM=q
+• EBAY_SEARCH_LIMIT_PARAM=limit
+• MIC_SEARCH_PATH=/api/v1/made-in-china/search
+• MIC_QUERY_PARAM=search
+
+Operational flags:
+• PROVIDERS_ENABLED_AMAZON=true|false
+• PROVIDERS_ENABLED_EBAY=true|false
+• PROVIDERS_ENABLED_MIC=true|false
+• HTTP_TIMEOUT_MS, HTTP_RETRIES, HTTP_CIRCUIT_* (for Services)
+
+Process must fail closed on missing critical envs.
 
 Error Handling & Codes
 
-* All controlled failures throw AppError with (status, code, details). Examples: BAD\_REQUEST, VALIDATION\_ERROR, OPENAI\_ERROR, UPSTREAM\_ERROR, NOT\_FOUND.
-* The global error handler converts AppError to consistent JSON responses.
-* Never leak upstream payloads or secrets in error messages.
+Controlled failures throw AppError(status, code, details). Examples:
+BAD_REQUEST, VALIDATION_ERROR, UPSTREAM_ERROR, TIMEOUT, RATE_LIMITED, UNAVAILABLE.
+
+Global error handler converts AppError to consistent JSON.
+
+Never leak secrets or sensitive payloads in error messages.
 
 Logging & Observability
 
-* Log at boundaries and decisions (controller start/end, manager strategy chosen, service latencies, cache hits/misses) using structured logs.
-* Include correlation/request IDs.
-* No PII in logs. Do not log OpenAI prompts verbatim in production—hash if needed.
+Log at boundaries and decisions (controller start/end, cleanSearch generated —no PII—, service latencies, cache hits/misses).
 
-Caching Policy
+Include correlation/request IDs.
 
-* Vehicle resolution by license: short-lived cache keyed by license.
-* OEM extraction: cache by (model, subModel, year, engine?, vin?, userQuery) for a short TTL to reduce costs.
-* Marketplace search: cache OEM-based lookups briefly.
-* Cache must be invalidated on environment changes or model/prompt version bumps.
+No PII in logs. Do not log URLs with credentials or sensitive headers.
+
+Caching Policy (Adjusted)
+
+Optional short-lived cache for marketplace responses keyed by (cleanSearch + provider), TTL 1–5 minutes.
+
+Invalidate on environment or provider configuration changes.
 
 Performance & Resilience
 
-* Timeouts for all external calls (OpenAI/DataGov/Marketplaces).
-* Retries with exponential backoff only for idempotent calls.
-* Circuit breaker in Services to protect the system from cascading failures.
-* Parallelize marketplace calls; cap concurrency.
+Timeouts for all external calls.
+
+Retries with exponential backoff only for idempotent calls.
+
+Circuit breaker in Services to prevent cascading failures.
+
+Parallelize marketplace calls; cap concurrency.
 
 Security Rules
 
-* Never log secrets, tokens, or personal identifiers.
-* Sanitize all external inputs (even after validation) when building prompts.
-* Strict CORS and Helmet defaults.
-* Fail closed on env validation (process must not start with invalid env).
+Never log secrets, tokens, or personal identifiers.
+
+Sanitize external inputs before forming queries.
+
+Strict CORS and Helmet defaults; strict env validation.
+
+No OpenAI or prompt leakage in backend.
 
 Contract & DTO Discipline
 
-* Define and keep stable the DTOs returned by Managers to Controllers.
-* Any breaking change must be versioned (v1 → v2) and gated by feature flags.
-* Controllers translate DTOs into stable HTTP responses for the frontend.
+Stable DTO returned by MarketplacesManager.search, e.g.:
+{
+"cleanSearch": "ALFA ROMEO 159 2009 939A5000 brakes",
+"parts": {
+"maker": "ALFA ROMEO",
+"model": "159",
+"year": "2009",
+"submodel": "",
+"engineName": "939A5000",
+"userQuery": "brakes"
+},
+"translated": "brakes",
+"results": { "amazon": [...], "ebay": [...], "madeinchina": [...] },
+"errors": { "ebay": "..." },
+"reqId": "..."
+}
+
+Any breaking change must be versioned (v1 → v2) and gated by flags.
 
 Testing Strategy
 
-* Unit tests for Managers with mocked Services/Integrations (focus: strategy, guardrails, post-processing).
-* Unit tests for Services with HTTP mocks (focus: timeouts, retries, error mapping, CB behavior).
-* Contract tests for Controllers (schema validation + response shapes).
-* Golden tests for prompts if applicable (snapshot under deterministic inputs).
+Unit (Managers): cleanSearch construction, provider param selection, parallel orchestration, aggregation of results/errors.
+
+Unit (Services): timeouts, retries, error mapping, circuit breaker with HTTP mocks.
+
+Contract (Controllers): route schema validation and response shapes.
+
+E2E smoke: typical English cases; cases using translated (e.g., Hebrew → English); cases with missing slots (verify slot order and spacing).
+
+No golden tests for prompts (LLMs are not used in backend).
 
 Naming & Structure Conventions
 
-* Files and folders are singular by role (Controller, Service, Manager).
-* One public method per controller action; fat managers, thin controllers.
-* Prompts named by use case (oemPrompt), functions by action (buildUserMessage, buildSystemMessage).
+Folders/files are singular by role (Controller, Service, Manager).
 
-Marketplace Aggregation Rules
+Thin Controllers; “fat” Managers.
 
-* Prefer OEM-exact matches over keyword matches.
-* Rank results by: (1) OEM exactness, (2) vehicle compatibility, (3) seller reputation, (4) price.
-* Normalize currency metadata; never guess taxes.
+Self-contained, side-effect-free Utils (e.g., src/utils/cleanSearch.js).
+
+Marketplace Aggregation Rules (Current)
+
+No OEM matching and no “listing vetting” in backend.
+
+Return real provider results with minimal, consistent normalization.
+
+Do not guess taxes; include currency/metadata as provided.
+
+If a provider fails, return available results and record the error in errors.{provider}.
 
 Internationalization
 
-* Do not translate OEM. Normalize English search terms when needed.
-* Hebrew detection is allowed for input sanitation only; prompt remains deterministic and documented.
+Backend does not translate: it trusts translated from the chat/client layer.
+
+cleanSearch and parts.userQuery must be English ASCII for provider queries.
+
+OEM/engine codes are never translated; normalize as given.
 
 Change Management
 
-* Every change to prompts, schemas, or manager strategy must:
+Provider path/param changes must be documented and protected by flags/envs.
 
-  * Document the version bump,
-  * Update feature flags if required, and
-  * Include a migration note for caches and tests.
+Any change to cleanSearch format requires:
+• Version note and migration,
+• Test updates,
+• Communication to frontend/chat layer.
 
-Out of Scope for Each Layer (Don’ts)
+Out of Scope per Layer (Don’ts)
 
-* Routes/Controllers: no prompt building, no API credentials, no business rules.
-* Managers: no raw HTTP calls, no Express concerns, no schema validation of HTTP.
-* Services: no guardrails, no confidence thresholds, no ranking/deduplication.
-* Integrations: no caching, no business interpretation, no retries beyond transport policy.
-* Prompts: no environment reads, no IO.
+Routes/Controllers: no business rules, no API credentials, no direct IO.
+
+Managers: no raw HTTP, no Express concerns, no HTTP schema validation.
+
+Services: no business guardrails, no “smart” ranking/deduplication.
+
+Integrations: no caching, no business interpretation, no retries beyond transport policy.
+
+Backend overall: no OpenAI usage (translation/AI happens outside).
 
 Acceptance Checklist (Cursor must enforce)
 
-* Does the change keep responsibilities aligned with this file?
-* Are new endpoints validated at the route level and using a Controller → Manager → Service flow?
-* Does OpenAIManager remain the single place for OEM strategy/guardrails?
-* Are timeouts/retries/CB configured in Services only?
-* Are logs structured and free of PII/secrets?
-* Are DTOs stable and documented?
-* Are caches keyed and TTL’d per these rules?
+Are responsibilities aligned with this file?
 
-This document is authoritative. 
-If a trade-off forces a deviation, add a short “Architecture Decision Record” (ADR) describing why and how long the exception will live.
+Do new endpoints validate at route level and follow Controller → Manager → Service?
+
+Does cleanSearch follow the format: English, no commas/hyphens, six slots with blanks preserved?
+
+Are timeouts/retries/circuit breaker configured only in Services?
+
+Are logs structured and free of PII/secrets?
+
+Are DTOs stable and documented?
+
+Is caching (if enabled) correctly keyed with a short TTL?
+
+This document is authoritative.
+If a trade-off forces a deviation, add a short Architecture Decision Record (ADR) explaining why and the planned lifetime of the exception.

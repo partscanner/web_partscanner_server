@@ -74,7 +74,7 @@ function errorHandler(err, req, res, next) {
   }, 'unexpected-error');
 
   // Generic 500 response (don't expose error details)
-  const genericError = AppError.upstreamError('Internal server error', {
+  const genericError = new AppError('INTERNAL_SERVER_ERROR', 500, 'Internal server error', {
     reqId,
     timestamp: new Date().toISOString()
   });

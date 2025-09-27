@@ -1,14 +1,15 @@
 /**
- * Validation schemas for Marketplaces configuration endpoints using Zod.
+ * Validation schemas for Marketplaces endpoints using Zod.
  * 
  * Responsibilities:
- * - Validate outgoing JSON structure for /api/marketplaces endpoint
+ * - Validate POST /api/marketplaces request body (aggregator endpoint)
+ * - Validate outgoing JSON structure for GET /api/marketplaces (configuration endpoint)
  * - Ensure response consistency in development/testing
  * - Type-safe provider configuration format
- * - Used only in development for response validation
+ * - Privacy-first: no VIN validation or processing
  * 
  * Layer: Schemas (validation at the edges)
- * Used by: Controllers (development response validation)
+ * Used by: Routes (validation middleware), Controllers (development response validation)
  * 
  * @module schemas/marketplaces
  */
@@ -16,7 +17,91 @@
 const z = require('zod');
 
 /**
- * Schema for individual provider configuration
+ * Schema for POST /api/marketplaces aggregated search request
+ * Validates: maker, model, year, userQuery (required)
+ * Optional: subModel, engine
+ * VIN is explicitly NOT included for privacy
+ */
+const MarketplacesSearchSchema = z.object({
+  maker: z
+    .string()
+    .trim()
+    .min(1, 'Maker cannot be empty if provided')
+    .max(50, 'Maker must be less than 50 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined),
+    
+  model: z
+    .string()
+    .trim()
+    .min(1, 'Model cannot be empty if provided')
+    .max(50, 'Model must be less than 50 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined),
+    
+  year: z
+    .coerce
+    .number()
+    .int('Year must be an integer')
+    .min(1990, 'Year must be 1990 or later')
+    .max(new Date().getFullYear() + 2, `Year cannot be more than ${new Date().getFullYear() + 2}`)
+    .optional()
+    .transform((val) => val && !isNaN(val) ? val : undefined),
+    
+  userQuery: z
+    .string()
+    .trim()
+    .min(1, 'Search query cannot be empty if provided')
+    .max(200, 'Search query must be less than 200 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined),
+    
+  subModel: z
+    .string()
+    .trim()
+    .min(1, 'Sub-model cannot be empty if provided')
+    .max(50, 'Sub-model must be less than 50 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined), // Convert empty string to undefined
+    
+  engine: z
+    .string()
+    .trim()
+    .min(1, 'Engine specification cannot be empty if provided')
+    .max(100, 'Engine specification must be less than 100 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined), // Convert empty string to undefined
+    
+  translated: z
+    .string()
+    .trim()
+    .min(1, 'Translated query cannot be empty if provided')
+    .max(300, 'Translated query must be less than 300 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined), // Convert empty string to undefined
+    
+  cleanSearch: z
+    .string()
+    .trim()
+    .min(1, 'Clean search cannot be empty if provided')
+    .max(300, 'Clean search must be less than 300 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined), // Convert empty string to undefined
+    
+  engineName: z
+    .string()
+    .trim()
+    .min(1, 'Engine name cannot be empty if provided')
+    .max(50, 'Engine name must be less than 50 characters')
+    .optional()
+    .transform((val) => val?.length ? val : undefined) // Convert empty string to undefined
+}).refine(
+  (data) => data.translated || data.cleanSearch || (data.maker && data.model && data.year && data.userQuery),
+  'Must provide either translated/cleanSearch fields OR structured fields (maker, model, year, userQuery)'
+);
+
+/**
+ * Schema for individual provider configuration (GET endpoint)
  */
 const ProviderSchema = z.object({
   id: z.string().min(1),
@@ -28,7 +113,7 @@ const ProviderSchema = z.object({
 });
 
 /**
- * Schema for feature flags
+ * Schema for feature flags (GET endpoint)
  */
 const FeaturesSchema = z.object({
   oemSearchEnabled: z.boolean(),
@@ -36,7 +121,7 @@ const FeaturesSchema = z.object({
 });
 
 /**
- * Schema for environment flags summary
+ * Schema for environment flags summary (GET endpoint)
  */
 const FlagsSchema = z.object({
   MARKET_AMAZON_ENABLED: z.boolean(),
@@ -48,7 +133,7 @@ const FlagsSchema = z.object({
 });
 
 /**
- * Schema for complete marketplaces configuration response
+ * Schema for complete marketplaces configuration response (GET endpoint)
  */
 const MarketplacesConfigSchema = z.object({
   enabled: z.array(z.string()).min(0),
@@ -75,6 +160,7 @@ function validateMarketplacesConfig(response) {
 }
 
 module.exports = {
+  MarketplacesSearchSchema,
   MarketplacesConfigSchema,
   ProviderSchema,
   FeaturesSchema,

@@ -17,13 +17,9 @@ const morgan = require('morgan');
 const { requestLogger } = require('./src/middlewares/requestLogger.js');
 
 // Import route handlers
-const amazonRouter = require('./src/routes/amazon.routes.js');
-const ebayRouter = require('./src/routes/ebay.routes.js');
-const temuRouter = require('./src/routes/temu.routes.js');
-const aliexpressRouter = require('./src/routes/aliexpress.routes.js');
-const madeinchinaRouter = require('./src/routes/madeinchina.routes.js');
 const marketplacesRouter = require('./src/routes/marketplaces.routes.js');
 const govRouter = require('./src/routes/gov.routes.js');
+const debugRouter = require('./src/routes/debug.routes.js');
 // const carImageRoutes = require('./src/routes/carImage.js'); // Disabled for now
 const oemRoutes = require('./src/routes/oem.routes.js');
 
@@ -61,7 +57,7 @@ console.log('[CORS] ALLOWED_ORIGINS:', allowed.join(', '));
 console.log('----------------------------------------------------------------');
 
 // Log market flags and feature toggles at boot (masked)
-console.log('[FLAGS] Market Provider Status:');
+console.log('[FLAGS] Market Provider Status (via aggregator only):');
 console.log('  MARKET_AMAZON_ENABLED:', process.env.MARKET_AMAZON_ENABLED !== 'false' ? 'true' : 'false');
 console.log('  MARKET_EBAY_ENABLED:', process.env.MARKET_EBAY_ENABLED !== 'false' ? 'true' : 'false');
 console.log('  MARKET_TEMU_ENABLED:', process.env.MARKET_TEMU_ENABLED !== 'false' ? 'true' : 'false');
@@ -71,6 +67,7 @@ console.log('[FLAGS] Feature Toggles:');
 console.log('  MARKET_DEBUG:', process.env.MARKET_DEBUG === 'true' ? 'true' : 'false');
 console.log('  OEM_SEARCH_ENABLED:', process.env.OEM_SEARCH_ENABLED !== 'false' ? 'true' : 'false');
 console.log('  OPENAI_VETTING_ENABLED: false (forced off for no-gating flow)');
+console.log('[MIGRATION] Legacy provider endpoints return 410 Gone (use POST /api/marketplaces)');
 console.log('----------------------------------------------------------------');
 
 // Environment configuration validation (for debugging)
@@ -118,16 +115,24 @@ app.get('/health', (req, res) => {
 });
 
 // API routes mounting
-app.use('/api/amazon', amazonRouter);
-app.use('/api/ebay', ebayRouter);
-app.use('/api/temu', temuRouter);
-app.use('/api/aliexpress', aliexpressRouter);
-app.use('/api/madeinchina', madeinchinaRouter);
 app.use('/api/marketplaces', marketplacesRouter);
 app.use('/api/gov', govRouter);
 app.use('/api/oem', oemRoutes); // Now CommonJS compatible
+app.use('/api/__debug', debugRouter); // Development debugging routes
 // app.use("/api/car-image", carImageRoutes); // Disabled for now
 // app.use("/api/verify", verifyListingsRoutes); // TODO: Add verifyListingsRoutes import
+
+// Deprecation stub for legacy provider endpoints (410 Gone)
+// Remove this after migration period is complete
+app.use(['/api/amazon', '/api/ebay', '/api/temu', '/api/aliexpress', '/api/madeinchina'], (_req, res) => {
+  res.status(410).json({ 
+    error: { 
+      code: 'DEPRECATED', 
+      message: 'Use POST /api/marketplaces instead. Legacy provider endpoints have been removed.',
+      migrationGuide: 'https://docs.example.com/api-migration' // Replace with actual docs URL
+    } 
+  });
+});
 
 // Error handling middleware
 const { errorHandler, notFoundHandler } = require('./src/middlewares/errorHandler.js');

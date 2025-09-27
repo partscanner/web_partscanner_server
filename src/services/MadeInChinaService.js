@@ -1,5 +1,5 @@
 /**
- * IO-only to Made-in-China RapidAPI. Receives { searchClean, oemNumbers?, country?, page? }. Uses shared http + circuitBreaker. No ranking/policy.
+ * IO-only to Made-in-China RapidAPI. Receives { cleanSearch, oemNumbers?, country?, page? }. Uses shared http + circuitBreaker. No ranking/policy.
  * 
  * Responsibilities:
  * - Single purpose: perform IO to Made-in-China RapidAPI
@@ -8,7 +8,7 @@
  * - Implement timeouts, retries with backoff, expose typed errors
  * - NO prompt building, NO business rules, NO response ranking
  * 
- * Input: { searchClean, oemNumbers?, country?, page? }
+ * Input: { cleanSearch, oemNumbers?, country?, page? }
  * Output: Raw/minimally normalized RapidAPI response + telemetry metadata
  * 
  * Layer: Services (IO execution only)
@@ -21,7 +21,20 @@ const { createHttpClient, withRetries, withLogging } = require('../utils/http');
 const { withCircuitBreaker } = require('../utils/circuitBreaker');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
-const madeinchinaConfig = require('../config/madeinchina.config');
+const { madeInChina, config, maskKey } = require('../config/env');
+
+// One-time configuration logging on service initialization
+if (config.features.marketDebug) {
+  logger.info({
+    provider: 'madeinchina',
+    enabled: madeInChina.enabled,
+    host: madeInChina.host,
+    baseUrl: madeInChina.baseUrl,
+    apiKeyLast4: maskKey(madeInChina.apiKey),
+    timeoutMs: madeInChina.timeoutMs,
+    retries: madeInChina.retries
+  }, '[MADEINCHINA] Service initialized with configuration');
+}
 
 /**
  * Deduplicate items by URL, product ID, or title+price combination
@@ -73,11 +86,11 @@ function deduplicateItems(items) {
 
 // Create configured HTTP client for Made-in-China API
 const baseClient = createHttpClient({
-  timeoutMs: madeinchinaConfig.timeoutMs,
-  baseURL: madeinchinaConfig.baseURL,
+  timeoutMs: madeInChina.timeoutMs,
+  baseURL: madeInChina.baseUrl,
   headers: {
-    'x-rapidapi-key': madeinchinaConfig.apiKey,
-    'x-rapidapi-host': madeinchinaConfig.host,
+    'x-rapidapi-key': madeInChina.apiKey,
+    'x-rapidapi-host': madeInChina.host,
     'Accept': 'application/json',
     'Accept-Language': 'en-US,en;q=0.9'
   }
@@ -87,8 +100,8 @@ const baseClient = createHttpClient({
 const httpClient = withCircuitBreaker(
   withLogging(
     withRetries(baseClient, {
-      retries: madeinchinaConfig.retries,
-      baseDelayMs: madeinchinaConfig.baseDelayMs,
+      retries: madeInChina.retries,
+      baseDelayMs: 200, // Default base delay
       factor: 2
     }),
     { 
@@ -96,7 +109,7 @@ const httpClient = withCircuitBreaker(
       redactHeaders: ['x-rapidapi-key', 'authorization'] 
     }
   ),
-  madeinchinaConfig.host // Circuit breaker keyed by hostname
+  madeInChina.host // Circuit breaker keyed by hostname
 );
 
 /**
@@ -107,7 +120,7 @@ const httpClient = withCircuitBreaker(
  */
 function createTelemetry(params, startTime) {
   return {
-    searchCleanLength: params.searchClean?.length || 0,
+    cleanSearchLength: params.cleanSearch?.length || 0,
     oemNumbersCount: Array.isArray(params.oemNumbers) ? params.oemNumbers.length : 0,
     country: params.country,
     page: params.page,
@@ -163,54 +176,63 @@ function createFallbackQuery(originalQuery) {
 /**
  * Search Made-in-China marketplace via RapidAPI
  * @param {Object} params - Search parameters
- * @param {string} params.searchClean - Clean search query (required)
+ * @param {string} params.cleanSearch - Clean search query (required)
  * @param {string[]} [params.oemNumbers] - OEM part numbers for context
  * @param {string} [params.country='US'] - Country code
  * @param {number} [params.page=1] - Page number (1-5 limit)
  * @returns {Promise<{status: number, raw: Object, items: Array, telemetry: Object}>}
  */
-async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
+async function search({ cleanSearch, oemNumbers, country = 'US', page = 1 }) {
   const startTime = Date.now();
   
   // Check if service is enabled
-  if (!madeinchinaConfig.enabled) {
+  if (!config.madeInChina.enabled) {
     throw new AppError('SERVICE_UNAVAILABLE', 503, 'Made-in-China API is disabled', { 
       service: 'madeinchina',
-      reason: 'MARKET_MADE_IN_CHINA_ENABLED=false'
+      reason: 'MARKET_MADE_IN_CHINA_ENABLED=false or missing API key'
     });
   }
 
   try {
-    // Build query parameters for Made-in-China API
-    const queryParams = new URLSearchParams({
-      q: searchClean,
-      page: String(page),
-      country: country.toLowerCase(),
-      sort: 'relevance',
-      category: 'auto'
-    });
+    // Normalize cleanSearch to English-only ASCII
+    const normalizedCleanSearch = cleanSearch
+      .replace(/[^\x20-\x7E]/g, ' ') // Replace non-ASCII with spaces
+      .replace(/\s+/g, ' ') // Collapse whitespace
+      .trim();
+    
+    if (!normalizedCleanSearch) {
+      throw new AppError('VALIDATION_ERROR', 400, 'cleanSearch cannot be empty after normalization');
+    }
 
-    const url = `/search?${queryParams.toString()}`;
+    // Build query parameters using configurable names
+    const queryParams = new URLSearchParams();
+    queryParams.set(madeInChina.queryParam, normalizedCleanSearch);
+    queryParams.set('page', String(page)); // Keep page as-is
+    queryParams.set(madeInChina.countryParam, madeInChina.countryDefault);
+    queryParams.set(madeInChina.sortParam, madeInChina.sortDefault);
+    queryParams.set(madeInChina.categoryParam, madeInChina.categoryDefault);
+
+    const url = `${madeInChina.searchPath}?${queryParams.toString()}`;
     
     // Debug logging for Made-in-China API diagnosis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
-      const normalizedQuery = searchClean.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
+    if (config.features.marketDebug) {
+      const normalizedQuery = cleanSearch.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
       logger.info({
         service: 'madeinchina',
         debugMode: true,
         env: {
-          hasApiKey: Boolean(madeinchinaConfig.apiKey),
-          keyMask: madeinchinaConfig.apiKey ? `***${madeinchinaConfig.apiKey.slice(-4)}` : 'MISSING',
-          baseURL: madeinchinaConfig.baseURL,
-          host: madeinchinaConfig.host
+          hasApiKey: Boolean(config.madeInChina.apiKey),
+          keyMask: config.madeInChina.apiKey ? `***${config.madeInChina.apiKey.slice(-4)}` : 'MISSING',
+          baseURL: config.madeInChina.baseUrl,
+          host: config.madeInChina.host
         },
         upstream: {
           method: 'GET',
-          fullUrl: `${madeinchinaConfig.baseURL}${url}`,
+          fullUrl: `${config.madeInChina.baseUrl}${url}`,
           path: url,
           headers: {
             'x-rapidapi-key': '***MASKED***',
-            'x-rapidapi-host': madeinchinaConfig.host
+            'x-rapidapi-host': config.madeInChina.host
           }
         },
         params: {
@@ -221,26 +243,71 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
           category: 'auto'
         },
         queryNormalization: {
-          originalLength: searchClean.length,
+          originalLength: cleanSearch.length,
           normalizedLength: normalizedQuery.length,
-          hasNonAscii: searchClean !== normalizedQuery
+          hasNonAscii: cleanSearch !== normalizedQuery
         }
       }, 'madeinchina-service:debug:upstream-request');
     }
     
     logger.debug({
-      searchCleanLength: searchClean.length,
+      cleanSearchLength: cleanSearch.length,
       country,
       page,
       oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0
     }, 'madeinchina-service:search:start');
 
-    // Make API request
-    const response = await httpClient.get(url);
+    // Debug logging before request (MARKET_DEBUG=true)
+    if (config.features.marketDebug) {
+      const fullUrl = `${madeInChina.baseUrl}${url}`;
+      logger.info({
+        provider: 'madeinchina',
+        method: 'GET',
+        fullUrl: fullUrl,
+        'x-rapidapi-host': madeInChina.host,
+        apiKeyLast4: maskKey(madeInChina.apiKey)
+      }, '[DEBUG] Outbound RapidAPI request');
+    }
+
+    // Make API request with proper headers
+    const response = await httpClient.get(url, {
+      headers: {
+        'x-rapidapi-key': madeInChina.apiKey,
+        'x-rapidapi-host': madeInChina.host
+      }
+    });
     const rawData = await parseResponse(response);
     
+    // Debug logging for error responses (MARKET_DEBUG=true)
+    if (response.status >= 400 && config.features.marketDebug) {
+      const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
+      
+      let hint = "Check API status and request parameters";
+      if (response.status === 403) {
+        hint = "403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch.";
+      } else if (response.status === 404) {
+        hint = "Wrong path — check MIC_SEARCH_PATH env";
+      }
+      
+      logger.error({
+        provider: 'madeinchina',
+        status: response.status,
+        responseTopLevelKeys: responseKeys,
+        hint: hint
+      }, '[DEBUG] RapidAPI error response');
+    }
+    
+    // Legacy 403 debugging (keep for backward compatibility)
+    if (response.status === 403) {
+      console.log(`[MADE_IN_CHINA] 403 Forbidden - RapidAPI subscription issue`);
+      console.log(`[MADE_IN_CHINA] Host: ${madeInChina.host}`);
+      console.log(`[MADE_IN_CHINA] BaseURL: ${madeInChina.baseUrl}`);
+      console.log(`[MADE_IN_CHINA] API Key Last 4: ${maskKey(madeInChina.apiKey)}`);
+      console.log(`[MADE_IN_CHINA] Hint: RapidAPI 403 – likely wrong app/key or not subscribed to this product/plan`);
+    }
+    
     // Debug logging for response analysis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
       logger.info({
         service: 'madeinchina',
@@ -261,7 +328,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
       }, 'madeinchina-service:debug:response');
     }
     
-    // Extract items array from response (best effort)
+    // Extract items array from response (Made-in-China ECommerce API format)
     let items = [];
     let extractionPath = 'none';
     if (Array.isArray(rawData)) {
@@ -280,9 +347,19 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
       items = rawData.products;
       extractionPath = 'products';
     }
+    
+    // Add URL and raw count logging
+    console.log(`[MADEINCHINA] URL: ${madeInChina.baseUrl}${url}`);
+    console.log(`[MADEINCHINA] Raw count: ${items.length} (path: ${extractionPath})`);
+    if (items.length > 0) {
+      const firstItem = items[0];
+      const title = firstItem.product_title || firstItem.title || 'No title';
+      const productId = firstItem.product_id || firstItem.id || 'No ID';
+      console.log(`[MADEINCHINA] First item: "${title}" (ID: ${productId})`);
+    }
 
     // Debug logging for extraction results (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       logger.info({
         service: 'madeinchina',
         debugMode: true,
@@ -300,7 +377,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     const { items: dedupedItems, duplicatesRemoved } = deduplicateItems(items);
 
     // Debug logging for deduplication (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       logger.info({
         service: 'madeinchina',
         debugMode: true,
@@ -321,16 +398,16 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     let finalDuplicatesRemoved = duplicatesRemoved;
     
     if (dedupedItems.length === 0 && page === 1) {
-      const fallbackQuery = createFallbackQuery(searchClean);
+      const fallbackQuery = createFallbackQuery(cleanSearch);
       
-      if (fallbackQuery !== searchClean) {
+      if (fallbackQuery !== cleanSearch) {
         // Debug logging for fallback attempt (MARKET_DEBUG=true)
-        if (process.env.MARKET_DEBUG === 'true') {
+        if (config.features.marketDebug) {
           logger.info({
             service: 'madeinchina',
             debugMode: true,
             fallback: {
-              originalQuery: searchClean.replace(/[^\x20-\x7E]/g, '?'),
+              originalQuery: cleanSearch.replace(/[^\x20-\x7E]/g, '?'),
               fallbackQuery: fallbackQuery.replace(/[^\x20-\x7E]/g, '?'),
               reason: 'zero_results_page1'
             }
@@ -338,16 +415,15 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
         }
         
         try {
-          // Build fallback query parameters
-          const fallbackParams = new URLSearchParams({
-            q: fallbackQuery,
-            page: String(page),
-            country: country.toLowerCase(),
-            sort: 'relevance',
-            category: 'auto'
-          });
+          // Build fallback query parameters using configurable names
+          const fallbackParams = new URLSearchParams();
+          fallbackParams.set(madeInChina.queryParam, fallbackQuery);
+          fallbackParams.set('page', String(page));
+          fallbackParams.set(madeInChina.countryParam, madeInChina.countryDefault);
+          fallbackParams.set(madeInChina.sortParam, madeInChina.sortDefault);
+          fallbackParams.set(madeInChina.categoryParam, madeInChina.categoryDefault);
           
-          const fallbackUrl = `/search?${fallbackParams.toString()}`;
+          const fallbackUrl = `${madeInChina.searchPath}?${fallbackParams.toString()}`;
           const fallbackResponse = await httpClient.get(fallbackUrl);
           const fallbackRawData = await parseResponse(fallbackResponse);
           
@@ -375,7 +451,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
           }
           
           // Debug logging for fallback results (MARKET_DEBUG=true)
-          if (process.env.MARKET_DEBUG === 'true') {
+          if (config.features.marketDebug) {
             logger.info({
               service: 'madeinchina',
               debugMode: true,
@@ -397,10 +473,10 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
       }
     }
 
-    const telemetry = createTelemetry({ searchClean, oemNumbers, country, page }, startTime);
+    const telemetry = createTelemetry({ cleanSearch, oemNumbers, country, page }, startTime);
     
     // Debug logging for final results (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       logger.info({
         service: 'madeinchina',
         debugMode: true,
@@ -435,7 +511,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     };
 
   } catch (error) {
-    const telemetry = createTelemetry({ searchClean, oemNumbers, country, page }, startTime);
+    const telemetry = createTelemetry({ cleanSearch, oemNumbers, country, page }, startTime);
     
     logger.error({
       error: error.message,
@@ -510,7 +586,7 @@ async function details({ productId, country = 'US' }) {
 async function health() {
   const startTime = Date.now();
   
-  if (!madeinchinaConfig.enabled) {
+  if (!config.madeInChina.enabled) {
     return {
       status: 'disabled',
       latency: 0,
@@ -520,7 +596,12 @@ async function health() {
 
   try {
     // Make minimal test request
-    const response = await httpClient.get('/search?q=test&page=1&country=us');
+    const testParams = new URLSearchParams();
+    testParams.set(madeInChina.queryParam, 'test');
+    testParams.set('page', '1');
+    testParams.set(madeInChina.countryParam, madeInChina.countryDefault);
+    
+    const response = await httpClient.get(`${madeInChina.searchPath}?${testParams.toString()}`);
     const latency = Date.now() - startTime;
     
     const status = response.status >= 200 && response.status < 400 ? 'ok' : 'error';

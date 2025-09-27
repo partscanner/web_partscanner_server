@@ -1,5 +1,5 @@
 /**
- * IO-only to Amazon RapidAPI. Receives { searchClean, oemNumbers?, country?, page? }. Uses shared http + circuitBreaker. No ranking/policy.
+ * IO-only to Amazon RapidAPI. Receives { cleanSearch, oemNumbers?, country?, page? }. Uses shared http + circuitBreaker. No ranking/policy.
  * 
  * Responsibilities:
  * - Single purpose: perform IO to Amazon RapidAPI
@@ -8,7 +8,7 @@
  * - Implement timeouts, retries with backoff, expose typed errors
  * - NO prompt building, NO business rules, NO response ranking
  * 
- * Input: { searchClean, oemNumbers?, country?, page? }
+ * Input: { cleanSearch, oemNumbers?, country?, page? }
  * Output: Raw/minimally normalized RapidAPI response + telemetry metadata
  * 
  * Layer: Services (IO execution only)
@@ -21,7 +21,20 @@ const { createHttpClient, withRetries, withLogging } = require('../utils/http');
 const { withCircuitBreaker } = require('../utils/circuitBreaker');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
-const amazonConfig = require('../config/amazon.config');
+const { amazon, config, maskKey } = require('../config/env');
+
+// One-time configuration logging on service initialization
+if (config.features.marketDebug) {
+  logger.info({
+    provider: 'amazon',
+    enabled: amazon.enabled,
+    host: amazon.host,
+    baseUrl: amazon.baseUrl,
+    apiKeyLast4: maskKey(amazon.apiKey),
+    timeoutMs: amazon.timeoutMs,
+    retries: amazon.retries
+  }, '[AMAZON] Service initialized with configuration');
+}
 
 /**
  * Deduplicate items by URL, product ID, or title+price combination
@@ -73,11 +86,11 @@ function deduplicateItems(items) {
 
 // Create configured HTTP client for Amazon API
 const baseClient = createHttpClient({
-  timeoutMs: amazonConfig.timeoutMs,
-  baseURL: amazonConfig.baseURL,
+  timeoutMs: amazon.timeoutMs,
+  baseURL: amazon.baseUrl,
   headers: {
-    'x-rapidapi-key': amazonConfig.apiKey,
-    'x-rapidapi-host': amazonConfig.host,
+    'x-rapidapi-key': amazon.apiKey,
+    'x-rapidapi-host': amazon.host,
     'Accept': 'application/json',
     'Accept-Language': 'en-US,en;q=0.9'
   }
@@ -87,8 +100,8 @@ const baseClient = createHttpClient({
 const httpClient = withCircuitBreaker(
   withLogging(
     withRetries(baseClient, {
-      retries: amazonConfig.retries,
-      baseDelayMs: amazonConfig.baseDelayMs,
+  retries: amazon.retries,
+  baseDelayMs: 200, // Default base delay
       factor: 2
     }),
     { 
@@ -96,7 +109,7 @@ const httpClient = withCircuitBreaker(
       redactHeaders: ['x-rapidapi-key', 'authorization'] 
     }
   ),
-  amazonConfig.host // Circuit breaker keyed by hostname
+  amazon.host // Circuit breaker keyed by hostname
 );
 
 /**
@@ -107,7 +120,7 @@ const httpClient = withCircuitBreaker(
  */
 function createTelemetry(params, startTime) {
   return {
-    searchCleanLength: params.searchClean?.length || 0,
+    cleanSearchLength: params.cleanSearch?.length || 0,
     oemNumbersCount: Array.isArray(params.oemNumbers) ? params.oemNumbers.length : 0,
     country: params.country,
     page: params.page,
@@ -163,54 +176,63 @@ function createFallbackQuery(originalQuery) {
 /**
  * Search Amazon marketplace via RapidAPI
  * @param {Object} params - Search parameters
- * @param {string} params.searchClean - Clean search query (required)
+ * @param {string} params.cleanSearch - Clean search query (required)
  * @param {string[]} [params.oemNumbers] - OEM part numbers for context
  * @param {string} [params.country='US'] - Country code
  * @param {number} [params.page=1] - Page number (1-5 limit)
  * @returns {Promise<{status: number, raw: Object, items: Array, telemetry: Object}>}
  */
-async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
+async function search({ cleanSearch, oemNumbers, country = 'US', page = 1 }) {
   const startTime = Date.now();
   
   // Check if service is enabled
-  if (!amazonConfig.enabled) {
+  if (!config.amazon.enabled) {
     throw new AppError('SERVICE_UNAVAILABLE', 503, 'Amazon API is disabled', { 
       service: 'amazon',
-      reason: 'MARKET_AMAZON_ENABLED=false'
+      reason: 'MARKET_AMAZON_ENABLED=false or missing API key'
     });
   }
 
   try {
-    // Build query parameters
-    const queryParams = new URLSearchParams({
-      query: searchClean,
-      page: String(page),
-      country: country,
-      sort_by: 'RELEVANCE',
-      product_condition: 'ALL'
-    });
+    // Normalize cleanSearch to English-only ASCII
+    const normalizedCleanSearch = cleanSearch
+      .replace(/[^\x20-\x7E]/g, ' ') // Replace non-ASCII with spaces
+      .replace(/\s+/g, ' ') // Collapse whitespace
+      .trim();
+    
+    if (!normalizedCleanSearch) {
+      throw new AppError('VALIDATION_ERROR', 400, 'cleanSearch cannot be empty after normalization');
+    }
 
-    const url = `/search?${queryParams.toString()}`;
+    // Build query parameters using configurable names
+    const queryParams = new URLSearchParams();
+    queryParams.set(amazon.queryParam, normalizedCleanSearch);
+    queryParams.set(amazon.pageParam, String(page));
+    queryParams.set(amazon.countryParam, country);
+    queryParams.set(amazon.sortParam, amazon.sortDefault);
+    queryParams.set(amazon.conditionParam, amazon.conditionDefault);
+
+    const url = `${amazon.searchPath}?${queryParams.toString()}`;
     
     // Debug logging for Amazon API diagnosis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
-      const normalizedQuery = searchClean.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
+    if (config.features.marketDebug) {
+      const normalizedQuery = cleanSearch.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
       logger.info({
         service: 'amazon',
         debugMode: true,
         env: {
-          hasApiKey: Boolean(amazonConfig.apiKey),
-          keyMask: amazonConfig.apiKey ? `***${amazonConfig.apiKey.slice(-4)}` : 'MISSING',
-          baseURL: amazonConfig.baseURL,
-          host: amazonConfig.host
+          hasApiKey: Boolean(config.amazon.apiKey),
+          keyMask: config.amazon.apiKey ? `***${config.amazon.apiKey.slice(-4)}` : 'MISSING',
+          baseURL: config.amazon.baseUrl,
+          host: config.amazon.host
         },
         upstream: {
           method: 'GET',
-          fullUrl: `${amazonConfig.baseURL}${url}`,
+          fullUrl: `${config.amazon.baseUrl}${url}`,
           path: url,
           headers: {
             'x-rapidapi-key': '***MASKED***',
-            'x-rapidapi-host': amazonConfig.host
+            'x-rapidapi-host': config.amazon.host
           }
         },
         params: {
@@ -221,26 +243,71 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
           product_condition: 'ALL'
         },
         queryNormalization: {
-          originalLength: searchClean.length,
+          originalLength: cleanSearch.length,
           normalizedLength: normalizedQuery.length,
-          hasNonAscii: searchClean !== normalizedQuery
+          hasNonAscii: cleanSearch !== normalizedQuery
         }
       }, 'amazon-service:debug:upstream-request');
     }
     
     logger.debug({
-      searchCleanLength: searchClean.length,
+      cleanSearchLength: cleanSearch.length,
       country,
       page,
       oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0
     }, 'amazon-service:search:start');
 
-    // Make API request
-    const response = await httpClient.get(url);
+    // Debug logging before request (MARKET_DEBUG=true)
+    if (config.features.marketDebug) {
+      const fullUrl = `${amazon.baseUrl}${url}`;
+      logger.info({
+        provider: 'amazon',
+        method: 'GET',
+        fullUrl: fullUrl,
+        'x-rapidapi-host': amazon.host,
+        apiKeyLast4: maskKey(amazon.apiKey)
+      }, '[DEBUG] Outbound RapidAPI request');
+    }
+
+    // Make API request with proper headers
+    const response = await httpClient.get(url, {
+      headers: {
+        'x-rapidapi-key': amazon.apiKey,
+        'x-rapidapi-host': amazon.host
+      }
+    });
     const rawData = await parseResponse(response);
     
+    // Debug logging for error responses (MARKET_DEBUG=true)
+    if (response.status >= 400 && config.features.marketDebug) {
+      const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
+      
+      let hint = "Check API status and request parameters";
+      if (response.status === 403) {
+        hint = "403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch.";
+      } else if (response.status === 404) {
+        hint = "Wrong path — check AMAZON_SEARCH_PATH env";
+      }
+      
+      logger.error({
+        provider: 'amazon',
+        status: response.status,
+        responseTopLevelKeys: responseKeys,
+        hint: hint
+      }, '[DEBUG] RapidAPI error response');
+    }
+    
+    // Legacy 403 debugging (keep for backward compatibility)
+    if (response.status === 403) {
+      console.log(`[AMAZON] 403 Forbidden - RapidAPI subscription issue`);
+      console.log(`[AMAZON] Host: ${amazon.host}`);
+      console.log(`[AMAZON] BaseURL: ${amazon.baseUrl}`);
+      console.log(`[AMAZON] API Key Last 4: ${maskKey(amazon.apiKey)}`);
+      console.log(`[AMAZON] Hint: RapidAPI 403 – likely wrong app/key or not subscribed to this product/plan`);
+    }
+    
     // Debug logging for response analysis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
       logger.info({
         service: 'amazon',
@@ -259,25 +326,38 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
       }, 'amazon-service:debug:response');
     }
     
-    // Extract items array from response (best effort)
+    // Extract items array from response (Amazon Real-Time Data API format)
     let items = [];
     let extractionPath = 'none';
     if (Array.isArray(rawData)) {
       items = rawData;
       extractionPath = 'root_array';
-    } else if (rawData && Array.isArray(rawData.data)) {
-      items = rawData.data;
-      extractionPath = 'data';
+    } else if (rawData && rawData.data && Array.isArray(rawData.data.products)) {
+      items = rawData.data.products;
+      extractionPath = 'data.products';
     } else if (rawData && Array.isArray(rawData.products)) {
       items = rawData.products;
       extractionPath = 'products';
+    } else if (rawData && Array.isArray(rawData.data)) {
+      items = rawData.data;
+      extractionPath = 'data';
     } else if (rawData && Array.isArray(rawData.results)) {
       items = rawData.results;
       extractionPath = 'results';
     }
+    
+    // Add URL and raw count logging
+    console.log(`[AMAZON] URL: ${amazon.baseUrl}${url}`);
+    console.log(`[AMAZON] Raw count: ${items.length} (path: ${extractionPath})`);
+    if (items.length > 0) {
+      const firstItem = items[0];
+      const title = firstItem.product_title || firstItem.title || 'No title';
+      const asin = firstItem.asin || firstItem.id || 'No ASIN';
+      console.log(`[AMAZON] First item: "${title}" (ASIN: ${asin})`);
+    }
 
     // Debug logging for extraction results (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       logger.info({
         service: 'amazon',
         debugMode: true,
@@ -294,7 +374,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     const { items: dedupedItems, duplicatesRemoved } = deduplicateItems(items);
 
     // Debug logging for deduplication (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       logger.info({
         service: 'amazon',
         debugMode: true,
@@ -312,16 +392,16 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     let finalDuplicatesRemoved = duplicatesRemoved;
     
     if (dedupedItems.length === 0 && page === 1) {
-      const fallbackQuery = createFallbackQuery(searchClean);
+      const fallbackQuery = createFallbackQuery(cleanSearch);
       
-      if (fallbackQuery !== searchClean) {
+      if (fallbackQuery !== cleanSearch) {
         // Debug logging for fallback attempt (MARKET_DEBUG=true)
-        if (process.env.MARKET_DEBUG === 'true') {
+        if (config.features.marketDebug) {
           logger.info({
             service: 'amazon',
             debugMode: true,
             fallback: {
-              originalQuery: searchClean.replace(/[^\x20-\x7E]/g, '?'),
+              originalQuery: cleanSearch.replace(/[^\x20-\x7E]/g, '?'),
               fallbackQuery: fallbackQuery.replace(/[^\x20-\x7E]/g, '?'),
               reason: 'zero_results_page1'
             }
@@ -364,7 +444,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
           }
           
           // Debug logging for fallback results (MARKET_DEBUG=true)
-          if (process.env.MARKET_DEBUG === 'true') {
+          if (config.features.marketDebug) {
             logger.info({
               service: 'amazon',
               debugMode: true,
@@ -386,7 +466,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
       }
     }
 
-    const telemetry = createTelemetry({ searchClean, oemNumbers, country, page }, startTime);
+    const telemetry = createTelemetry({ cleanSearch, oemNumbers, country, page }, startTime);
     
     logger.info({
       status: response.status,
@@ -408,7 +488,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     };
 
   } catch (error) {
-    const telemetry = createTelemetry({ searchClean, oemNumbers, country, page }, startTime);
+    const telemetry = createTelemetry({ cleanSearch, oemNumbers, country, page }, startTime);
     
     logger.error({
       error: error.message,
@@ -483,7 +563,7 @@ async function details({ asin, country = 'US' }) {
 async function health() {
   const startTime = Date.now();
   
-  if (!amazonConfig.enabled) {
+  if (!config.amazon.enabled) {
     return {
       status: 'disabled',
       latency: 0,
@@ -492,8 +572,13 @@ async function health() {
   }
 
   try {
-    // Make minimal test request
-    const response = await httpClient.get('/search?query=test&page=1&country=US');
+    // Make minimal test request using configurable parameters
+    const testParams = new URLSearchParams();
+    testParams.set(amazon.queryParam, 'test');
+    testParams.set(amazon.pageParam, '1');
+    testParams.set(amazon.countryParam, 'US');
+    
+    const response = await httpClient.get(`${amazon.searchPath}?${testParams.toString()}`);
     const latency = Date.now() - startTime;
     
     const status = response.status >= 200 && response.status < 400 ? 'ok' : 'error';

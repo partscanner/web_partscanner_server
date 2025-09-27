@@ -243,31 +243,18 @@ async function runSmokeTests() {
       }
     );
     
-    // Test 3: Amazon Search with Vehicle Context
+    // Test 3: Marketplace Aggregator (replaces individual provider endpoints) 
     await testEndpoint(
-      'Amazon Search (Vehicle + VIN)',
-      'GET',
-      '/api/amazon/search',
-      null,
-      `?searchClean=Honda%20Civic%20brake%20pads&make=Honda&model=Civic&year=2018&vin=${TEST_VIN}&page=1`
-    );
-    
-    // Test 4: eBay Search with Vehicle Context  
-    await testEndpoint(
-      'eBay Search (Vehicle + VIN)',
-      'GET',
-      '/api/ebay/search',
-      null,
-      `?searchClean=Honda%20Civic%20brake%20pads&make=Honda&model=Civic&year=2018&vin=${TEST_VIN}&page=1`
-    );
-    
-    // Test 5: Temu Search with Vehicle Context
-    await testEndpoint(
-      'Temu Search (Vehicle + VIN)',
-      'GET',
-      '/api/temu/search',
-      null,
-      `?searchClean=Honda%20Civic%20brake%20pads&make=Honda&model=Civic&year=2018&vin=${TEST_VIN}&page=1`
+      'Marketplace Aggregator',
+      'POST',
+      '/api/marketplaces',
+      {
+        maker: 'Honda',
+        model: 'Civic',
+        year: 2018,
+        userQuery: 'brake pads'
+      },
+      ''
     );
     
     // Test 6: Global Health Check

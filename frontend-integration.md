@@ -4,6 +4,7 @@
 - **Base URL**: `http://localhost:${PORT}` (PORT from env; default **3001**)
 - **API Mounts**:
   - `/api/oem`
+  - `/api/marketplaces` (**NEW: Aggregated Search**)
   - `/api/amazon`
   - `/api/ebay`
   - `/api/temu`
@@ -50,7 +51,111 @@
 
 ---
 
-## 2. GET /api/gov/vehicle/{carNumber}
+## 2. POST /api/marketplaces (Aggregated Search) ⭐ NEW
+
+**Request Body (JSON):**
+```json
+{
+  "maker": "KIA",
+  "model": "SPORTAGE", 
+  "year": 2017,
+  "engine": "G4FJ",
+  "userQuery": "oil pump"
+}
+```
+
+**Response (200 OK):**
+```json
+{
+  "cleanSearch": "KIA SPORTAGE 2017 oil pump G4FJ",
+  "translated": "oil pump",
+  "results": {
+    "amazon": [
+      {
+        "url": "https://amazon.com/dp/B08EXAMPLE",
+        "title": "Kia Sportage 2017 Oil Pump Genuine OEM",
+        "image": "https://example.com/image.jpg",
+        "price": 124.99,
+        "currency": "USD",
+        "source": "amazon"
+      }
+    ],
+    "ebay": [
+      {
+        "url": "https://ebay.com/itm/123456789",
+        "title": "OEM Oil Pump Kia Sportage 2017-2019", 
+        "image": "https://example.com/image2.jpg",
+        "price": 98.50,
+        "currency": "USD",
+        "source": "ebay"
+      }
+    ],
+    "temu": [],
+    "aliexpress": [],
+    "madeinchina": [
+      {
+        "url": "https://madeinchina.com/product/example",
+        "title": "Kia Sportage Oil Pump Assembly 2017",
+        "image": "https://example.com/image3.jpg", 
+        "price": 75.00,
+        "currency": "USD",
+        "source": "madeinchina"
+      }
+    ]
+  }
+}
+```
+
+**Field Details:**
+- `maker` (required): Vehicle manufacturer (max 50 chars)
+- `model` (required): Vehicle model (max 50 chars)
+- `year` (required): Vehicle year (1990-2027)
+- `userQuery` (required): Part search query (2-200 chars, Hebrew OK)
+- `subModel` (optional): Sub-model specification (max 50 chars)
+- `engine` (optional): Engine code (max 100 chars)
+
+**Response Structure:**
+- `cleanSearch`: AI-generated marketplace-optimized search query
+- `translated`: English translation if userQuery was Hebrew
+- `results`: Object with arrays per provider (max 10 items each)
+  - `amazon[]`: Amazon marketplace results
+  - `ebay[]`: eBay marketplace results  
+  - `temu[]`: Temu marketplace results
+  - `aliexpress[]`: AliExpress marketplace results
+  - `madeinchina[]`: Made-in-China marketplace results
+
+**Item Structure (All providers):**
+- `url` (string): Direct product URL (**required**)
+- `title` (string): Product title
+- `image` (string|null): Product image URL
+- `price` (number|null): Numeric price value
+- `currency` (string): Currency code (USD, EUR, etc.)
+- `source` (string): Provider name
+- `raw` (object|undefined): Optional raw provider data
+
+**Privacy & Security:**
+- **VIN is explicitly NOT accepted** - removed for privacy protection
+- All searches use clean, anonymized vehicle data only
+- No personal identifiers processed or stored
+
+**Provider Control (Environment Flags):**
+- `MARKET_AMAZON_ENABLED=true|false` (default: true)
+- `MARKET_EBAY_ENABLED=true|false` (default: true)  
+- `MARKET_TEMU_ENABLED=true|false` (default: false)
+- `MARKET_ALI_EXPRESS_ENABLED=true|false` (default: false)
+- `MARKET_MADE_IN_CHINA_ENABLED=true|false` (default: true)
+- `OEM_SEARCH_ENABLED=false` (OEM extraction disabled for clean search only)
+
+**Notes:**
+- Disabled providers return empty arrays `[]`
+- Hebrew queries auto-translated to English
+- Uses OpenAI for intelligent search term generation
+- Runs marketplace queries in parallel for speed
+- No VIN processing - privacy-first design
+
+---
+
+## 3. GET /api/gov/vehicle/{carNumber}
 
 **Path Parameters:**
 - `carNumber` (required): Israeli vehicle license number (7-8 digits)
@@ -89,65 +194,6 @@
 - Data sourced from Israeli Government open data
 - All fields are nullable if data not available
 - Color may be returned in Hebrew from source data
-
----
-
-## 3. GET /api/{amazon|ebay|temu|aliexpress}/search
-
-**Query Parameters:**
-- `searchClean` (required): Clean search phrase from Stage 1
-- `oemNumbers[]` (optional): Array of OEM numbers for matching  
-- `page` (optional): Page number 1-5, default 1
-- `country` (optional): Country code (US/UK/CA/DE), default US
-- **Vehicle context (optional, enables vetting):**
-  - `make`, `model`, `year`, `engine`, `vin`
-
-**Response (200 OK) - Array:**
-```json
-[
-  {
-    "title": "Genuine Kia Turbo Core 28231-2F000 for Sportage",
-    "priceValue": 245.99,
-    "currency": "USD", 
-    "image": "https://example.com/image.jpg",
-    "link": "https://amazon.com/dp/B001EXAMPLE",
-    "source": "amazon",
-    "priceDisplay": "$245.99",
-    "sellerName": "Kia OEM Parts",
-    "sellerRating": 4.8,
-    "condition": "new",
-    "shippingCost": 12.50,
-    "deliveryEstimate": "2-3 business days",
-    "isMatch": true,
-    "confidence": 0.95,
-    "matchedOEM": "28231-2F000"
-  }
-]
-```
-
-**DTO Fields (All Nullable):**
-| Field | Type | Description |
-|-------|------|-------------|
-| `title` | `string\|null` | Product title |
-| `priceValue` | `number\|null` | Numeric price for sorting |
-| `currency` | `string\|null` | Currency code (USD, EUR, etc.) |
-| `image` | `string\|null` | Product image URL |
-| `link` | `string\|null` | Product page URL |
-| `source` | `string` | Provider name (amazon/ebay/temu/aliexpress) |
-| `priceDisplay` | `string\|null` | Formatted price string |
-| `sellerName` | `string\|null` | Seller/store name |
-| `sellerRating` | `number\|null` | Seller rating (0.0-5.0) |
-| `condition` | `string\|null` | Item condition (new/used/refurbished) |
-| `shippingCost` | `number\|null` | Numeric shipping cost |
-| `deliveryEstimate` | `string\|null` | Estimated delivery time |
-| `isMatch` | `boolean\|null` | AI vetting result |
-| `confidence` | `number\|null` | Match confidence (0.00-1.00) |
-| `matchedOEM` | `string\|null` | OEM found in title/description |
-
-**Notes:**
-- **DTO is identical across all providers** (amazon/ebay/temu/aliexpress)
-- If vetting OFF or no vehicle context: `isMatch/confidence/matchedOEM` are `null`
-- `priceValue` is numeric for client-side sorting; `priceDisplay` for UI display
 
 ---
 
@@ -206,20 +252,37 @@ curl -X POST http://localhost:3001/api/oem/extract \
   }'
 ```
 
-### Marketplace Search (with Vetting)
+### Aggregated Marketplace Search ⭐ NEW
 ```bash
-curl "http://localhost:3001/api/amazon/search?searchClean=Honda%20Civic%202018%20brake%20pads&make=Honda&model=Civic&year=2018&page=1"
+curl -X POST http://localhost:3001/api/marketplaces \
+  -H "Content-Type: application/json" \
+  -d '{
+    "maker": "KIA",
+    "model": "SPORTAGE",
+    "year": 2017,
+    "engine": "G4FJ", 
+    "userQuery": "oil pump"
+  }'
+
+# Expected Response:
+{
+  "cleanSearch": "KIA SPORTAGE 2017 oil pump G4FJ",
+  "translated": "oil pump",
+  "results": {
+    "amazon": [],
+    "ebay": [],
+    "temu": [],
+    "aliexpress": [],
+    "madeinchina": []
+  },
+  "errors": {
+    "temu": "disabled",
+    "aliexpress": "disabled"
+  },
+  "reqId": "uuid-string"
+}
 ```
 
-### Marketplace Search (no Vetting)
-```bash  
-curl "http://localhost:3001/api/ebay/search?searchClean=brake%20pads%20ceramic&page=1"
-```
-
-### AliExpress Search (with Vetting)
-```bash
-curl "http://localhost:3001/api/aliexpress/search?searchClean=Honda%20Civic%202018%20brake%20pads%20OEM&oemNumbers[]=45022-S9A-000&make=Honda&model=Civic&year=2018&page=1&country=US"
-```
 
 ### Health Check
 ```bash

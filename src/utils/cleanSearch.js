@@ -1,0 +1,393 @@
+/**
+ * Clean Search Canonicalization Utility - Space-Delimited Format
+ * 
+ * Responsibilities:
+ * - Normalize marketplace search queries to canonical space-delimited format
+ * - Extract structured parts from free-text search strings
+ * - Generate consistent "Maker Model Year Submodel EngineName UserQueryEn" format
+ * - Handle field extraction with defensive heuristics
+ * - English-only output with ASCII validation
+ * - NO VIN processing (privacy-first design)
+ * 
+ * Architecture: Utils (stateless, deterministic helpers)
+ * Dependencies: None (no IO, no state, no environment reads)
+ * Used by: Controllers (MarketplacesController), Managers (MarketplacesManager)
+ * 
+ * @module utils/cleanSearch
+ */
+
+/**
+ * @typedef {Object} SearchInput
+ * @property {string} [maker] - Vehicle manufacturer
+ * @property {string} [model] - Vehicle model
+ * @property {string|number} [year] - Vehicle year
+ * @property {string} [submodel] - Vehicle submodel/trim
+ * @property {string} [engineName] - Engine code/name
+ * @property {string} [userQuery] - User's search query (part term)
+ * @property {string} [translated] - English translation from chat layer
+ * @property {string} [cleanSearch] - Legacy free-text search string
+ */
+
+/**
+ * @typedef {Object} CanonicalResult
+ * @property {string} cleanSearch - Canonical search string
+ * @property {Object} parts - Resolved parts for debugging
+ * @property {string} parts.maker - Extracted/provided maker
+ * @property {string} parts.model - Extracted/provided model  
+ * @property {string} parts.year - Extracted/provided year
+ * @property {string} parts.submodel - Extracted/provided submodel
+ * @property {string} parts.engineName - Extracted/provided engine
+ * @property {string} parts.userQuery - Extracted/provided user query
+ * @property {string} userQueryEn - English user query term
+ */
+
+// Common automotive brands for extraction heuristics
+const KNOWN_MAKERS = [
+  'TOYOTA', 'HONDA', 'FORD', 'CHEVROLET', 'NISSAN', 'HYUNDAI', 'KIA',
+  'BMW', 'MERCEDES', 'AUDI', 'VOLKSWAGEN', 'VOLVO', 'SUBARU', 'MAZDA',
+  'LEXUS', 'ACURA', 'INFINITI', 'CADILLAC', 'BUICK', 'GMC', 'DODGE',
+  'CHRYSLER', 'JEEP', 'RAM', 'FIAT', 'ALFA ROMEO', 'PEUGEOT', 'CITROEN',
+  'RENAULT', 'SEAT', 'SKODA', 'MITSUBISHI', 'SUZUKI', 'ISUZU', 'DAIHATSU'
+];
+
+// Engine code patterns (alphanumeric with common separators)
+const ENGINE_PATTERNS = [
+  /\b[A-Z]\d[A-Z]{1,3}\b/g, // G4FJ, K24A, etc.
+  /\b\d[A-Z]{2,4}[-]?[A-Z]*\b/g, // 2ZR-FE, 1NZ-FE, 2ZR, etc.
+  /\b[A-Z]{2,3}\d{2,4}[A-Z]?\d*\b/g, // 939A5000, etc.
+  /\b\d\.\d[LT]?\b/g, // 1.5T, 2.4L, etc.
+  /\b\d{3}A\d{4}\b/g // 939A5000 specific pattern
+];
+
+/**
+ * Check if text contains only ASCII printable characters
+ * @param {string} text - Text to validate
+ * @returns {boolean} True if text is ASCII-only
+ */
+function isAsciiOnly(text) {
+  if (!text || typeof text !== 'string') {
+    return true; // Empty/null is considered valid
+  }
+  return /^[\x20-\x7E]*$/.test(text);
+}
+
+/**
+ * Pick English user query from userQuery and translated fields
+ * @param {string} userQuery - Original user query (may be Hebrew/other languages)
+ * @param {string} translated - English translation from chat layer
+ * @returns {string} English user query term
+ */
+function pickUserQueryEn(userQuery, translated) {
+  // Prefer translated if available and ASCII
+  if (translated && typeof translated === 'string') {
+    const translatedTrimmed = translated.trim();
+    if (translatedTrimmed && isAsciiOnly(translatedTrimmed)) {
+      // Extract just the part term from translated (remove vehicle info)
+      const words = translatedTrimmed.split(/\s+/);
+      
+      // Look for non-vehicle words (remove years, known makers/models)
+      const partWords = words.filter(word => {
+        const upperWord = word.toUpperCase();
+        return !(
+          /^\d{4}$/.test(word) || // Not a year
+          KNOWN_MAKERS.some(maker => maker.includes(upperWord) || upperWord.includes(maker.split(' ')[0])) || // Not a maker
+          /^[A-Z]\d[A-Z]{1,3}$/.test(upperWord) || // Not an engine code
+          /^\d{3}A\d{4}$/.test(upperWord) // Not an engine code like 939A5000
+        );
+      });
+      
+      if (partWords.length > 0) {
+        return partWords.join(' ').toLowerCase();
+      }
+      
+      // Fallback to last few words if no clear part words found
+      return words.slice(-2).join(' ').toLowerCase();
+    }
+  }
+  
+  // Fallback to userQuery if translated is not available or not ASCII
+  if (userQuery && typeof userQuery === 'string') {
+    const userQueryTrimmed = userQuery.trim();
+    if (userQueryTrimmed && isAsciiOnly(userQueryTrimmed)) {
+      return userQueryTrimmed.toLowerCase();
+    }
+  }
+  
+  // Default fallback
+  return 'part';
+}
+
+/**
+ * Extract year from text using pattern matching
+ * @param {string} text - Text to search for year
+ * @returns {string} Extracted 4-digit year or empty string
+ */
+function extractYear(text) {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+  
+  const yearMatch = text.match(/\b(19[8-9]\d|20[0-3]\d)\b/);
+  return yearMatch ? yearMatch[1] : '';
+}
+
+/**
+ * Extract engine code from text using pattern matching
+ * @param {string} text - Text to search for engine codes
+ * @returns {string} Extracted engine code or empty string
+ */
+function extractEngine(text) {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+  
+  const upperText = text.toUpperCase();
+  
+  for (const pattern of ENGINE_PATTERNS) {
+    const matches = upperText.match(pattern);
+    if (matches && matches.length > 0) {
+      // Return first reasonable match (not too long)
+      const candidate = matches[0];
+      if (candidate.length >= 3 && candidate.length <= 10) {
+        return candidate;
+      }
+    }
+  }
+  
+  return '';
+}
+
+/**
+ * Extract maker from text using known brands
+ * @param {string} text - Text to search for maker
+ * @returns {string} Extracted maker or empty string
+ */
+function extractMaker(text) {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+  
+  const upperText = text.toUpperCase();
+  
+  // Look for exact brand matches (handle multi-word brands like ALFA ROMEO)
+  for (const brand of KNOWN_MAKERS) {
+    if (upperText.includes(brand)) {
+      return brand;
+    }
+  }
+  
+  // Fallback: use first token if it looks brand-like (all letters, 2+ chars)
+  const tokens = upperText.split(/\s+/);
+  const firstToken = tokens[0];
+  if (firstToken && /^[A-Z]{2,}$/.test(firstToken)) {
+    return firstToken;
+  }
+  
+  return '';
+}
+
+/**
+ * Extract model from text relative to known maker
+ * @param {string} text - Text to search for model
+ * @param {string} maker - Known maker to help locate model
+ * @returns {string} Extracted model or empty string
+ */
+function extractModel(text, maker) {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+  
+  const upperText = text.toUpperCase();
+  
+  // If maker is known and present, get the token after it
+  if (maker && maker !== '' && upperText.includes(maker)) {
+    const tokens = upperText.split(/\s+/);
+    
+    // Handle multi-word makers like "ALFA ROMEO"
+    const makerWords = maker.split(/\s+/);
+    let makerEndIndex = -1;
+    
+    // Find where the maker ends in the token array
+    for (let i = 0; i <= tokens.length - makerWords.length; i++) {
+      let matchesAll = true;
+      for (let j = 0; j < makerWords.length; j++) {
+        if (tokens[i + j] !== makerWords[j]) {
+          matchesAll = false;
+          break;
+        }
+      }
+      if (matchesAll) {
+        makerEndIndex = i + makerWords.length - 1;
+        break;
+      }
+    }
+    
+    // Get the token immediately after the maker
+    if (makerEndIndex >= 0 && makerEndIndex + 1 < tokens.length) {
+      const candidateModel = tokens[makerEndIndex + 1];
+      // Model should be alphanumeric, not a year
+      if (candidateModel && !/^\d{4}$/.test(candidateModel) && /^[A-Z0-9]+$/i.test(candidateModel)) {
+        return candidateModel;
+      }
+    }
+  }
+  
+  // Fallback: look for a token that's not a year, not too long, alphanumeric
+  const tokens = upperText.split(/\s+/);
+  for (const token of tokens) {
+    if (token && 
+        token.length >= 2 && 
+        token.length <= 15 && 
+        !/^\d{4}$/.test(token) && // Not a year
+        /^[A-Z0-9]+$/i.test(token) && // Alphanumeric only
+        !KNOWN_MAKERS.some(brand => brand.includes(token) || token.includes(brand.split(' ')[0]))) { // Not part of a maker
+      return token;
+    }
+  }
+  
+  return '';
+}
+
+/**
+ * Generate canonical cleanSearch string from parts and English user query
+ * @param {Object} parts - Structured vehicle parts
+ * @param {string} parts.maker - Vehicle manufacturer
+ * @param {string} parts.model - Vehicle model
+ * @param {string} parts.year - Vehicle year
+ * @param {string} parts.submodel - Vehicle submodel/trim
+ * @param {string} parts.engineName - Engine code/name
+ * @param {string} userQueryEn - English user query term
+ * @returns {string} Canonical space-delimited cleanSearch string
+ */
+function toCanonicalCleanSearch(parts, userQueryEn) {
+  // Ensure all parts are strings and uppercase where appropriate
+  const maker = (parts.maker || '').toString().trim().toUpperCase();
+  const model = (parts.model || '').toString().trim().toUpperCase();
+  const year = (parts.year || '').toString().trim();
+  const submodel = (parts.submodel || '').toString().trim().toUpperCase();
+  const engineName = (parts.engineName || '').toString().trim().toUpperCase();
+  const userQuery = (userQueryEn || '').toString().trim().toLowerCase();
+  
+  // Build space-delimited format: "Maker Model Year Submodel EngineName UserQueryEn"
+  // Empty fields are preserved as blank spaces (no dashes, no commas)
+  const tokens = [maker, model, year, submodel, engineName, userQuery];
+  
+  return tokens.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Canonicalize search input to standard space-delimited format
+ * @param {SearchInput} input - Input search parameters
+ * @returns {CanonicalResult} Canonical search string and resolved parts
+ */
+function canonicalize(input) {
+  // Start with provided structured fields
+  let maker = (input.maker || '').toString().trim().toUpperCase();
+  let model = (input.model || '').toString().trim().toUpperCase();
+  let year = (input.year || '').toString().trim();
+  let submodel = (input.submodel || '').toString().trim().toUpperCase();
+  let engineName = (input.engineName || '').toString().trim().toUpperCase();
+  let userQuery = (input.userQuery || '').toString().trim();
+  
+  // Fallback text for extraction (prefer translated, then cleanSearch)
+  const fallbackText = input.translated || input.cleanSearch || '';
+  
+  // Extract missing fields from fallback text
+  if (!maker) {
+    maker = extractMaker(fallbackText);
+  }
+  
+  if (!model) {
+    model = extractModel(fallbackText, maker);
+  }
+  
+  if (!year || !/^\d{4}$/.test(year)) {
+    year = extractYear(fallbackText);
+  }
+  
+  if (!engineName) {
+    engineName = extractEngine(fallbackText);
+  }
+  
+  // Pick English user query
+  const userQueryEn = pickUserQueryEn(userQuery, input.translated);
+  
+  // Build parts object (preserve empty fields as empty strings)
+  const parts = {
+    maker: maker || '',
+    model: model || '', 
+    year: year || '',
+    submodel: submodel || '',
+    engineName: engineName || '',
+    userQuery: userQueryEn || ''
+  };
+  
+  // Generate canonical cleanSearch string
+  const cleanSearch = toCanonicalCleanSearch(parts, userQueryEn);
+  
+  return {
+    cleanSearch,
+    parts,
+    userQueryEn
+  };
+}
+
+/**
+ * Finalize cleanSearch format for marketplace services
+ * Called by Manager before sending to services
+ * @param {Object} dto - Data transfer object
+ * @param {string} dto.cleanSearch - Input cleanSearch
+ * @param {Object} dto.parts - Structured parts
+ * @param {string} dto.translated - Translated query
+ * @returns {Object} Finalized DTO with canonical cleanSearch
+ */
+function finalizeCleanSearch(dto) {
+  // Ensure we have parts
+  if (!dto.parts) {
+    dto.parts = {};
+  }
+  
+  // Extract English user query from cleanSearch if needed
+  let userQueryEn = dto.parts.userQuery;
+  
+  if (!userQueryEn && dto.cleanSearch) {
+    // Extract from space-delimited cleanSearch (6th position)
+    const tokens = dto.cleanSearch.split(/\s+/);
+    if (tokens.length >= 6) {
+      userQueryEn = tokens.slice(5).join(' ').trim(); // Everything from 6th position onward
+    }
+  }
+  
+  // Fallback to translated field
+  if (!userQueryEn && dto.translated) {
+    userQueryEn = pickUserQueryEn('', dto.translated);
+  }
+  
+  // Ensure ASCII-only
+  if (!isAsciiOnly(userQueryEn)) {
+    userQueryEn = 'part'; // Safe fallback
+  }
+  
+  // Update parts with English user query
+  dto.parts.userQuery = userQueryEn;
+  
+  // Regenerate canonical cleanSearch with updated parts
+  dto.cleanSearch = toCanonicalCleanSearch(dto.parts, userQueryEn);
+  
+  // Set translated to match userQueryEn for consistency
+  dto.translated = userQueryEn;
+  
+  return dto;
+}
+
+module.exports = {
+  canonicalize,
+  finalizeCleanSearch,
+  toCanonicalCleanSearch,
+  pickUserQueryEn,
+  isAsciiOnly,
+  extractYear,
+  extractEngine,
+  extractMaker,
+  extractModel
+};

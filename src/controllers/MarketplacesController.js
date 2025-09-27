@@ -1,20 +1,24 @@
 /**
- * Marketplaces Controller - Provides frontend configuration for marketplace providers
+ * Marketplaces Controller - Handles marketplace configuration and aggregated search
  * 
  * Responsibilities:
- * - Expose enabled/disabled status of marketplace providers
- * - Provide frontend routing information (baseUrl, pageSize)
- * - Return feature flags and toggles for frontend decision-making
- * - NEVER expose secrets, API keys, or external URLs
+ * - Handle POST /api/marketplaces for aggregated marketplace search
+ * - Expose enabled/disabled status of marketplace providers (GET /api/marketplaces)
+ * - Orchestrate OpenAIManager -> MarketplacesManager flow
+ * - Return normalized responses with proper HTTP status codes
+ * - NEVER expose secrets, API keys, or VIN data
  * 
  * Architecture: Controllers (request orchestration)
- * Dependencies: logger, environment variables
- * Used by: Frontend for provider capability discovery
+ * Dependencies: OpenAIManager, MarketplacesManager, logger
+ * Used by: Frontend for marketplace search aggregation and provider discovery
  * 
  * @module controllers/MarketplacesController
  */
 
 const { logger } = require('../utils/logger');
+const { canonicalize } = require('../utils/cleanSearch');
+const { aggregateMarketplaces } = require('../managers/MarketplacesManager');
+const { config } = require('../config/env');
 
 /**
  * Convert environment variable to boolean
@@ -41,68 +45,27 @@ async function getCapabilities(req, res, next) {
   const reqId = req.id;
   
   try {
-    // Read provider flags from environment
-    const amazonEnabled = toBool(process.env.MARKET_AMAZON_ENABLED);
-    const ebayEnabled = toBool(process.env.MARKET_EBAY_ENABLED);
-    const temuEnabled = toBool(process.env.MARKET_TEMU_ENABLED);
-    const aliexpressEnabled = toBool(process.env.MARKET_ALI_EXPRESS_ENABLED);
-    const madeinchinaEnabled = toBool(process.env.MARKET_MADE_IN_CHINA_ENABLED);
+    // Read provider flags from centralized config
+    const amazonEnabled = config.amazon.enabled;
+    const ebayEnabled = config.ebay.enabled;
+    const temuEnabled = config.temu.enabled;
+    const aliexpressEnabled = config.aliexpress.enabled;
+    const madeinchinaEnabled = config.madeInChina.enabled;
     
-    // Read feature flags
-    const oemSearchEnabled = toBool(process.env.OEM_SEARCH_ENABLED);
-    const queryNormalizerEnabled = toBool(process.env.QUERY_NORMALIZER_ENABLED, false);
-    const marketDebug = toBool(process.env.MARKET_DEBUG, false);
-    
-    // Build providers configuration
-    const providers = {
-      amazon: {
-        id: 'amazon',
-        label: 'Amazon',
-        enabled: amazonEnabled,
-        baseUrl: '/api/amazon/search',
-        pageSize: 10,
-        countrySupport: ['US', 'UK', 'CA', 'DE']
-      },
-      ebay: {
-        id: 'ebay',
-        label: 'eBay',
-        enabled: ebayEnabled,
-        baseUrl: '/api/ebay/search',
-        pageSize: 10,
-        countrySupport: ['US', 'UK', 'CA', 'DE']
-      },
-      temu: {
-        id: 'temu',
-        label: 'Temu',
-        enabled: temuEnabled,
-        baseUrl: '/api/temu/search',
-        pageSize: 10,
-        countrySupport: ['US', 'UK', 'CA', 'DE']
-      },
-      aliexpress: {
-        id: 'aliexpress',
-        label: 'AliExpress',
-        enabled: aliexpressEnabled,
-        baseUrl: '/api/aliexpress/search',
-        pageSize: 10,
-        countrySupport: ['US', 'UK', 'CA', 'DE', 'FR', 'ES']
-      },
-      madeinchina: {
-        id: 'madeinchina',
-        label: 'Made in China',
-        enabled: madeinchinaEnabled,
-        baseUrl: '/api/madeinchina/search',
-        pageSize: 10,
-        countrySupport: ['US', 'UK', 'CA', 'DE', 'FR', 'IT', 'ES', 'CN']
-      }
-    };
+    // Read feature flags from centralized config
+    const oemSearchEnabled = config.features.oemSearchEnabled;
+    const queryNormalizerEnabled = config.features.queryNormalizerEnabled;
+    const marketDebug = config.features.marketDebug;
     
     // Extract enabled provider IDs
-    const enabled = Object.values(providers)
-      .filter(provider => provider.enabled)
-      .map(provider => provider.id);
+    const enabled = [];
+    if (amazonEnabled) enabled.push('amazon');
+    if (ebayEnabled) enabled.push('ebay');
+    if (temuEnabled) enabled.push('temu');
+    if (aliexpressEnabled) enabled.push('aliexpress');
+    if (madeinchinaEnabled) enabled.push('madeinchina');
     
-    // Build feature flags for frontend
+    // Build feature flags for frontend (no internal baseUrls)
     const features = {
       oemSearchEnabled,
       queryNormalizerEnabled
@@ -118,21 +81,10 @@ async function getCapabilities(req, res, next) {
       MARKET_DEBUG: marketDebug
     };
     
-    // Debug logging when enabled
-    if (marketDebug) {
-      logger.info({
-        enabledProviders: enabled,
-        enabledCount: enabled.length,
-        totalProviders: Object.keys(providers).length,
-        features,
-        debugMode: true
-      }, 'marketplaces-controller:capabilities:debug');
-    }
-    
-    // Build response object
+    // Build response object (simplified - no internal provider details)
     const response = {
       enabled,
-      providers,
+      endpoint: '/api/marketplaces',
       features,
       flags
     };
@@ -165,7 +117,7 @@ async function getCapabilities(req, res, next) {
     // Return safe fallback configuration
     const fallbackResponse = {
       enabled: [],
-      providers: {},
+      endpoint: '/api/marketplaces',
       features: {
         oemSearchEnabled: false,
         queryNormalizerEnabled: false
@@ -217,7 +169,195 @@ async function health(req, res, next) {
   }
 }
 
+/**
+ * Aggregated marketplace search endpoint
+ * POST /api/marketplaces
+ * 
+ * @param {Object} req - Express request with validated body
+ * @param {Object} req.body - Request body
+ * @param {string} req.body.maker - Vehicle manufacturer
+ * @param {string} req.body.model - Vehicle model  
+ * @param {number} req.body.year - Vehicle year
+ * @param {string} req.body.userQuery - User's search query (may be Hebrew)
+ * @param {string} [req.body.subModel] - Optional sub-model
+ * @param {string} [req.body.engine] - Optional engine code
+ * @param {Object} res - Express response
+ * @param {Function} next - Express next function
+ * @returns {Promise<void>}
+ */
+async function search(req, res, next) {
+  const startTime = Date.now();
+  const reqId = req.id || `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  
+  try {
+    // Extract validated input (VIN is explicitly NOT included in schema)
+    const { maker, model, year, userQuery, subModel, engine, engineName, translated, cleanSearch: bodyCleanSearch } = req.body;
+    
+    // Add detailed debug logging at controller entry
+    logger.info({
+      reqId,
+      bodyKeys: Object.keys(req.body),
+      env: {
+        AMZ: process.env.MARKET_AMAZON_ENABLED,
+        EBAY: process.env.MARKET_EBAY_ENABLED,
+        TEMU: process.env.MARKET_TEMU_ENABLED,
+        ALI: config.aliexpress.enabled,
+        MIC: config.madeInChina.enabled,
+        OPENAI_ENABLED: config.openai.enabled,
+        OPENAI_MODE: config.openai.mode
+      }
+    }, 'marketplaces:request');
+    
+    // Privacy validation - ensure no VIN in any field (strict pattern)
+    const allFields = [maker, model, String(year), userQuery, subModel, engine].filter(Boolean);
+    const vinSuspicious = allFields.some(field => {
+      if (typeof field !== 'string') return false;
+      const cleaned = field.replace(/\s/g, '').toUpperCase();
+      return (
+        /^[A-HJ-NPR-Z0-9]{17}$/i.test(cleaned) || // Standard 17-char VIN
+        /^[A-HJ-NPR-Z0-9]{15,16}$/i.test(cleaned) || // Shorter VIN variants
+        /VIN/i.test(field) && /[A-HJ-NPR-Z0-9]{10,}/i.test(field) || // Contains "VIN" + long alphanumeric
+        /^[A-HJ-NPR-Z0-9]{13,20}$/i.test(cleaned) // Long alphanumeric sequences likely to be VIN
+      );
+    });
+    
+    if (vinSuspicious) {
+      const suspiciousFields = allFields.filter(field => 
+        typeof field === 'string' && (
+          /\b[A-HJ-NPR-Z0-9]{17}\b/i.test(field) ||
+          /\b[A-HJ-NPR-Z0-9]{15,16}\b/i.test(field) ||
+          /TESTVIN\d+/i.test(field) ||
+          /^[A-HJ-NPR-Z0-9]{12,20}$/i.test(field.replace(/\s/g, ''))
+        )
+      );
+      
+      logger.warn({
+        reqId,
+        vinSuspicious: true,
+        fieldsChecked: allFields.length,
+        suspiciousFieldsCount: suspiciousFields.length
+      }, 'marketplaces-controller:search:vin-detected-in-input');
+      
+      return res.status(400).json({
+        error: {
+          code: 'VIN_NOT_ALLOWED',
+          message: 'VIN numbers or VIN-like strings are not allowed in marketplace search requests',
+          timestamp: new Date().toISOString()
+        }
+      });
+    }
+    
+    logger.info({
+      reqId,
+      maker,
+      model,
+      year,
+      hasSubModel: Boolean(subModel),
+      hasEngine: Boolean(engine),
+      queryLength: userQuery?.length || 0
+    }, 'marketplaces-controller:search:start');
+    
+    // Step 1: Canonicalize search input using utility
+    // Chat layer already translates queries to English, so trust that translation
+    const searchInput = {
+      maker,
+      model,
+      year,
+      submodel: subModel,
+      engineName: engineName || engine, // Support both field names
+      userQuery,
+      translated,
+      cleanSearch: bodyCleanSearch
+    };
+    
+    const canonical = canonicalize(searchInput);
+    const cleanSearch = canonical.cleanSearch;
+    
+    if (!cleanSearch || cleanSearch === '-, -, -, -, -, -') {
+      throw new AppError('VALIDATION_ERROR', 400, 'Unable to build canonical cleanSearch - insufficient input data');
+    }
+    
+    logger.debug({
+      reqId,
+      hasTranslated: Boolean(translated),
+      hasBodyCleanSearch: Boolean(bodyCleanSearch),
+      canonicalCleanSearch: cleanSearch,
+      extractedParts: canonical.parts
+    }, 'marketplaces-controller:search:canonical-clean-search-built');
+    
+    // Log the canonical cleanSearch being used
+    console.log(`[CONTROLLER] Canonical cleanSearch: "${cleanSearch}"`);
+    
+    // Step 2: Aggregate marketplace results
+    const aggregationResult = await aggregateMarketplaces({
+      cleanSearch: cleanSearch,
+      country: 'US', // Fixed to US for now
+      page: 1,
+      correlationId: reqId
+    });
+    
+    // Step 3: Build response (exact specification format)
+    const response = {
+      cleanSearch: cleanSearch,
+      parts: canonical.parts,
+      translated: translated || cleanSearch, // Use original translated or echo cleanSearch
+      results: aggregationResult.results,
+      errors: aggregationResult.errors || {},
+      reqId: reqId
+    };
+    
+    const totalLatency = Date.now() - startTime;
+    
+    // Log final results with per-provider counts
+    const resultCounts = Object.entries(aggregationResult.results).reduce((acc, [provider, items]) => {
+      acc[provider] = items.length;
+      return acc;
+    }, {});
+    
+    console.log(`[CONTROLLER] Final results per provider:`, JSON.stringify(resultCounts, null, 2));
+    
+    // Log success with telemetry
+    logger.info({
+      reqId,
+      canonicalCleanSearch: cleanSearch,
+      extractedParts: canonical.parts,
+      providersQueried: aggregationResult.telemetry.providersQueried,
+      providersSucceeded: aggregationResult.telemetry.providersSucceeded,
+      totalItems: aggregationResult.telemetry.totalItems,
+      resultCounts,
+      aggregationLatencyMs: aggregationResult.telemetry.totalLatencyMs,
+      totalLatencyMs: totalLatency
+    }, 'marketplaces-controller:search:success');
+    
+    res.status(200).json(response);
+    
+  } catch (error) {
+    const totalLatency = Date.now() - startTime;
+    
+    logger.error({
+      reqId,
+      error: error.message,
+      errorCode: error.code,
+      totalLatencyMs: totalLatency
+    }, 'marketplaces-controller:search:error');
+    
+    // Handle OpenAI normalization failures specifically
+    if (error.message && error.message.includes('normalization')) {
+      return res.status(422).json({
+        error: {
+          code: 'NORMALIZATION_FAILED',
+          message: 'Failed to normalize search query',
+          timestamp: new Date().toISOString()
+        }
+      });
+    }
+    
+    next(error);
+  }
+}
+
 module.exports = {
+  search,
   getCapabilities,
   health
 };

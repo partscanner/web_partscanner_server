@@ -1,19 +1,18 @@
 /**
+ * eBay Service - Updated with configurable paths and primary/fallback pattern
  * IO-only operations to eBay RapidAPI. Uses shared utils/http and utils/circuitBreaker, handles API responses, maps errors to AppError.
- *
+ * 
  * Responsibilities:
- * - Perform HTTP requests to eBay RapidAPI
- * - Use shared utils/http with timeout/retry/logging
- * - Use shared utils/circuitBreaker keyed by eBay host
- * - Parse eBay API responses and extract items array
- * - Map HTTP/network errors to AppError instances
- * - Return standardized { status, raw, items[], telemetry } format
- *
+ * - Perform HTTP requests to eBay RapidAPI with configurable paths/params
+ * - Handle primary search with fallback on failure/empty results
+ * - Map eBay response format to standardized item structure
+ * - Provide proper error handling and telemetry
+ * - Support both /ebay_search (primary) and /search_more (fallback) endpoints
+ * 
  * Layer: Services (IO execution only)
- * Input: Validated parameters from controllers
- * Output: Raw eBay data + telemetry
- * Dependencies: utils/http, utils/circuitBreaker, config/ebay.config
- *
+ * Dependencies: utils/http, utils/circuitBreaker, config/env
+ * Used by: Managers (MarketplacesManager)
+ * 
  * @module services/EbayService
  */
 
@@ -21,15 +20,30 @@ const { createHttpClient, withRetries, withLogging } = require('../utils/http');
 const { withCircuitBreaker } = require('../utils/circuitBreaker');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
-const ebayConfig = require('../config/ebay.config');
+const { ebay, config, maskKey } = require('../config/env');
+
+// One-time configuration logging on service initialization
+if (config.features.marketDebug) {
+  logger.info({
+    provider: 'ebay',
+    enabled: ebay.enabled,
+    host: ebay.host,
+    baseUrl: ebay.baseUrl,
+    searchPath: ebay.searchPath,
+    fallbackPath: ebay.fallbackPath,
+    apiKeyLast4: maskKey(ebay.apiKey),
+    timeoutMs: ebay.timeoutMs,
+    retries: ebay.retries
+  }, '[EBAY] Service initialized with configuration');
+}
 
 // Create HTTP client with circuit breaker
 const baseClient = createHttpClient({
-  timeoutMs: ebayConfig.timeoutMs,
-  baseURL: ebayConfig.baseURL,
+  timeoutMs: ebay.timeoutMs,
+  baseURL: ebay.baseUrl,
   headers: {
-    'x-rapidapi-key': ebayConfig.apiKey,
-    'x-rapidapi-host': ebayConfig.host,
+    'x-rapidapi-key': ebay.apiKey,
+    'x-rapidapi-host': ebay.host,
     'Accept': 'application/json',
     'Accept-Language': 'en-US,en;q=0.9'
   }
@@ -38,8 +52,8 @@ const baseClient = createHttpClient({
 const httpClient = withCircuitBreaker(
   withLogging(
     withRetries(baseClient, {
-      retries: ebayConfig.retries,
-      baseDelayMs: ebayConfig.baseDelayMs,
+      retries: ebay.retries,
+      baseDelayMs: 200, // Default base delay
       factor: 2
     }),
     {
@@ -47,84 +61,151 @@ const httpClient = withCircuitBreaker(
       redactHeaders: ['x-rapidapi-key', 'authorization']
     }
   ),
-  ebayConfig.host // Circuit breaker keyed by hostname
+  ebay.host // Circuit breaker keyed by hostname
 );
 
 /**
- * Search eBay marketplace
+ * Create telemetry metadata
+ * @param {Object} params - Request parameters
+ * @param {number} startTime - Request start timestamp
+ * @returns {Object} Telemetry object
+ */
+function createTelemetry(params, startTime) {
+  return {
+    cleanSearchLength: params.cleanSearch?.length || 0,
+    oemNumbersCount: Array.isArray(params.oemNumbers) ? params.oemNumbers.length : 0,
+    country: params.country,
+    page: params.page,
+    latencyMs: Date.now() - startTime,
+    timestamp: new Date().toISOString()
+  };
+}
+
+/**
+ * Search eBay marketplace with primary/fallback pattern
  * @param {Object} params - Search parameters
- * @param {string} params.searchClean - Validated search terms
+ * @param {string} params.cleanSearch - Validated search terms
  * @param {string[]} params.oemNumbers - Optional OEM numbers for context
  * @param {string} params.country - Country code (US, UK, CA, DE)
  * @param {number} params.page - Page number (1-5)
- * @returns {Promise<Object>} Standardized service response
- * @returns {number} return.status - HTTP status from eBay API
- * @returns {Object} return.raw - Raw eBay API response
- * @returns {Array} return.items - Extracted items array
- * @returns {Object} return.telemetry - Service-level telemetry
+ * @returns {Promise<{status: number, raw: Object, items: Array, telemetry: Object}>}
  */
-async function search({ searchClean, oemNumbers, country, page }) {
+async function search({ cleanSearch, oemNumbers, country = 'US', page = 1 }) {
   const startTime = Date.now();
-
-  // Check MARKET_EBAY_ENABLED flag
-  if (!ebayConfig.enabled) {
-    throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay marketplace is currently disabled', {
+  
+  // Check if service is enabled
+  if (!ebay.enabled) {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay API is disabled', { 
       service: 'ebay',
-      reason: 'disabled_by_config'
+      reason: 'disabled_by_config_or_missing_api_key'
     });
   }
 
   try {
-    // Build eBay-specific query parameters
-    const queryParams = new URLSearchParams({
-      query: searchClean,
-      country: country || 'US',
-      page: page || 1
-    });
-
-    const url = `/search?${queryParams.toString()}`;
+    // Normalize cleanSearch to English-only ASCII
+    const normalizedCleanSearch = cleanSearch
+      .replace(/[^\x20-\x7E]/g, ' ') // Replace non-ASCII with spaces
+      .replace(/\s+/g, ' ') // Collapse whitespace
+      .trim();
     
-    // Debug logging for eBay API diagnosis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
-      const normalizedQuery = searchClean.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
-      logger.info({
-        service: 'ebay',
-        debugMode: true,
-        env: {
-          hasApiKey: Boolean(ebayConfig.apiKey),
-          keyMask: ebayConfig.apiKey ? `***${ebayConfig.apiKey.slice(-4)}` : 'MISSING',
-          baseURL: ebayConfig.baseURL,
-          host: ebayConfig.host
-        },
-        upstream: {
-          method: 'GET',
-          fullUrl: `${ebayConfig.baseURL}${url}`,
-          path: url,
-          headers: {
-            'x-rapidapi-key': '***MASKED***',
-            'x-rapidapi-host': ebayConfig.host
-          }
-        },
-        params: {
-          query: normalizedQuery,
-          country: country || 'US',
-          page: page || 1
-        },
-        queryNormalization: {
-          originalLength: searchClean.length,
-          normalizedLength: normalizedQuery.length,
-          hasNonAscii: searchClean !== normalizedQuery
-        }
-      }, 'ebay-service:debug:upstream-request');
+    if (!normalizedCleanSearch) {
+      throw new AppError('VALIDATION_ERROR', 400, 'cleanSearch cannot be empty after normalization');
     }
 
     logger.debug({
       service: 'ebay',
-      searchCleanLength: searchClean.length,
+      cleanSearchLength: normalizedCleanSearch.length,
       oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
       country,
       page
     }, 'ebay-service:search:start');
+
+    // Try primary search first
+    const primaryResult = await performEbayPrimarySearch({
+      cleanSearch: normalizedCleanSearch,
+      country,
+      page,
+      startTime
+    });
+
+    // If primary search succeeds and has results, return it
+    if (primaryResult.success && primaryResult.items.length > 0) {
+      logger.info({
+        primarySuccess: true,
+        itemCount: primaryResult.items.length,
+        fallbackUsed: false
+      }, 'ebay-service:search:primary-success');
+      
+      return primaryResult.result;
+    }
+
+    // Primary failed or empty - try fallback
+    logger.info({
+      primarySuccess: primaryResult.success,
+      primaryItemCount: primaryResult.items.length,
+      fallbackAttempt: true,
+      primaryError: primaryResult.error || null
+    }, 'ebay-service:search:fallback-attempt');
+
+    const fallbackResult = await performEbayFallbackSearch({
+      cleanSearch: normalizedCleanSearch,
+      country,
+      page,
+      startTime
+    });
+
+    return fallbackResult;
+
+  } catch (error) {
+    const telemetry = createTelemetry({ cleanSearch: cleanSearch, oemNumbers, country, page }, startTime);
+    
+    logger.error({
+      error: error.message,
+      code: error.code,
+      telemetry
+    }, 'ebay-service:search:error');
+
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    throw new AppError('UPSTREAM_ERROR', 502, `eBay search failed: ${error.message}`, {
+      service: 'ebay',
+      cleanSearch: cleanSearch?.substring(0, 50),
+      telemetry
+    });
+  }
+}
+
+/**
+ * Perform primary eBay search using configurable endpoint
+ * @param {Object} params - Search parameters
+ * @returns {Promise<Object>} Search result with success flag
+ */
+async function performEbayPrimarySearch(params) {
+  const { cleanSearch, country, page, startTime } = params;
+  
+  try {
+    // Build primary search query parameters using configurable names
+    const queryParams = new URLSearchParams();
+    queryParams.set(ebay.searchQueryParam, cleanSearch);
+    queryParams.set(ebay.searchLimitParam, '50');
+
+    const url = `${ebay.searchPath}?${queryParams.toString()}`;
+
+    // Debug logging before request (MARKET_DEBUG=true)
+    if (config.features.marketDebug) {
+      const fullUrl = `${ebay.baseUrl}${url}`;
+      logger.info({
+        provider: 'ebay',
+        searchType: 'primary',
+        method: 'GET',
+        fullUrl: fullUrl,
+        'x-rapidapi-host': ebay.host,
+        apiKeyLast4: maskKey(ebay.apiKey),
+        params: { [ebay.searchQueryParam]: cleanSearch, [ebay.searchLimitParam]: '50' }
+      }, '[DEBUG] Outbound RapidAPI request');
+    }
 
     // Make HTTP request using shared HTTP client + circuit breaker
     const response = await httpClient.get(url);
@@ -132,11 +213,44 @@ async function search({ searchClean, oemNumbers, country, page }) {
     // Parse response and extract items array with fallback field mapping
     const raw = response.data || response;
     
+    // Debug logging for error responses (MARKET_DEBUG=true)
+    if (response.status >= 400 && config.features.marketDebug) {
+      const responseKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
+      
+      let hint = "Check API status and request parameters";
+      if (response.status === 403) {
+        hint = "403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch.";
+      } else if (response.status === 404) {
+        hint = "Wrong path — check EBAY_SEARCH_PATH env";
+      }
+      
+      logger.error({
+        provider: 'ebay',
+        searchType: 'primary',
+        status: response.status,
+        responseTopLevelKeys: responseKeys,
+        hint: hint
+      }, '[DEBUG] RapidAPI error response');
+    }
+    
+    const items = extractItemsFromEbayResponse(raw);
+    
+    // Add URL and raw count logging for primary search
+    console.log(`[EBAY-PRIMARY] URL: ${ebay.baseUrl}${url}`);
+    console.log(`[EBAY-PRIMARY] Raw count: ${items.length}`);
+    if (items.length > 0) {
+      const firstItem = items[0];
+      const title = firstItem.title || 'No title';
+      const itemId = firstItem.itemId || firstItem.id || 'No ID';
+      console.log(`[EBAY-PRIMARY] First item: "${title}" (ID: ${itemId})`);
+    }
+    
     // Debug logging for response analysis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       const responseKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
       logger.info({
         service: 'ebay',
+        searchType: 'primary',
         debugMode: true,
         response: {
           status: response.status,
@@ -147,99 +261,214 @@ async function search({ searchClean, oemNumbers, country, page }) {
           hasItems: Boolean(raw && raw.items),
           dataType: Array.isArray(raw?.data) ? `data[${raw.data.length}]` : 
                    Array.isArray(raw?.results) ? `results[${raw.results.length}]` :
-                   Array.isArray(raw?.items) ? `items[${raw.items.length}]` : 'unknown'
+                   Array.isArray(raw?.items) ? `items[${raw.items.length}]` : 'unknown',
+          extractedItems: items.length
         }
-      }, 'ebay-service:debug:response');
+      }, 'ebay-service:debug:primary-response');
+    }
+
+    const telemetry = createTelemetry({ cleanSearch: cleanSearch, country, page }, startTime);
+    
+    return {
+      success: response.status >= 200 && response.status < 400,
+      items,
+      result: {
+        status: response.status,
+        raw,
+        items,
+        telemetry: { ...telemetry, searchType: 'primary' }
+      },
+      error: response.status >= 400 ? `HTTP ${response.status}` : null
+    };
+
+  } catch (error) {
+    logger.warn({
+      searchType: 'primary',
+      error: error.message,
+      cleanSearch: cleanSearch?.substring(0, 50)
+    }, 'ebay-service:primary-search:error');
+    
+    return {
+      success: false,
+      items: [],
+      result: null,
+      error: error.message
+    };
+  }
+}
+
+/**
+ * Perform fallback eBay search using alternative endpoint
+ * @param {Object} params - Search parameters
+ * @returns {Promise<Object>} Search result
+ */
+async function performEbayFallbackSearch(params) {
+  const { cleanSearch, country, page, startTime } = params;
+  
+  try {
+    // Build fallback search query parameters using configurable names
+    const queryParams = new URLSearchParams();
+    queryParams.set(ebay.fallbackQueryParam, cleanSearch);
+    queryParams.set(ebay.fallbackTldParam, ebay.fallbackTldDefault);
+
+    const url = `${ebay.fallbackPath}?${queryParams.toString()}`;
+
+    // Debug logging before request (MARKET_DEBUG=true)
+    if (config.features.marketDebug) {
+      const fullUrl = `${ebay.baseUrl}${url}`;
+      logger.info({
+        provider: 'ebay',
+        searchType: 'fallback',
+        method: 'GET',
+        fullUrl: fullUrl,
+        'x-rapidapi-host': ebay.host,
+        apiKeyLast4: maskKey(ebay.apiKey),
+        params: { [ebay.fallbackQueryParam]: cleanSearch, [ebay.fallbackTldParam]: ebay.fallbackTldDefault }
+      }, '[DEBUG] Outbound RapidAPI request');
+    }
+
+    // Make HTTP request using shared HTTP client + circuit breaker
+    const response = await httpClient.get(url);
+    
+    // Parse response and extract items array with fallback field mapping
+    const raw = response.data || response;
+    
+    // Debug logging for error responses (MARKET_DEBUG=true)
+    if (response.status >= 400 && config.features.marketDebug) {
+      const responseKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
+      
+      let hint = "Check API status and request parameters";
+      if (response.status === 403) {
+        hint = "403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch.";
+      } else if (response.status === 404) {
+        hint = "Wrong path — check EBAY_FALLBACK_PATH env";
+      }
+      
+      logger.error({
+        provider: 'ebay',
+        searchType: 'fallback',
+        status: response.status,
+        responseTopLevelKeys: responseKeys,
+        hint: hint
+      }, '[DEBUG] RapidAPI error response');
     }
     
     const items = extractItemsFromEbayResponse(raw);
     
-    // Debug logging for final results (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    // Add URL and raw count logging for fallback search
+    console.log(`[EBAY-FALLBACK] URL: ${ebay.baseUrl}${url}`);
+    console.log(`[EBAY-FALLBACK] Raw count: ${items.length}`);
+    if (items.length > 0) {
+      const firstItem = items[0];
+      const title = firstItem.title || 'No title';
+      const itemId = firstItem.itemId || firstItem.id || 'No ID';
+      console.log(`[EBAY-FALLBACK] First item: "${title}" (ID: ${itemId})`);
+    }
+    
+    // Debug logging for response analysis (MARKET_DEBUG=true)
+    if (config.features.marketDebug) {
+      const responseKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
       logger.info({
         service: 'ebay',
+        searchType: 'fallback',
         debugMode: true,
-        finalResults: {
-          itemCount: items.length,
-          firstTwoUrls: items.slice(0, 2).map(item => 
-            item.viewItemURL || item.itemURL || item.link || 'no_url'
-          )
+        response: {
+          status: response.status,
+          isArray: Array.isArray(raw),
+          topLevelKeys: responseKeys,
+          hasData: Boolean(raw && raw.data),
+          hasResults: Boolean(raw && raw.results),
+          hasItems: Boolean(raw && raw.items),
+          dataType: Array.isArray(raw?.data) ? `data[${raw.data.length}]` : 
+                   Array.isArray(raw?.results) ? `results[${raw.results.length}]` :
+                   Array.isArray(raw?.items) ? `items[${raw.items.length}]` : 'unknown',
+          extractedItems: items.length
         }
-      }, 'ebay-service:debug:final-results');
+      }, 'ebay-service:debug:fallback-response');
     }
 
-    const telemetry = createServiceTelemetry({ searchClean, oemNumbers, country, page }, startTime);
-
+    const telemetry = createTelemetry({ cleanSearch: cleanSearch, country, page }, startTime);
+    
     logger.info({
-      service: 'ebay',
-      status: response.status,
-      itemsFound: items.length,
-      latencyMs: telemetry.latencyMs
-    }, 'ebay-service:search:success');
+      searchType: 'fallback',
+      itemCount: items.length,
+      status: response.status
+    }, 'ebay-service:search:fallback-complete');
 
     return {
       status: response.status,
-      raw: raw,
-      items: items,
-      telemetry: telemetry
+      raw,
+      items,
+      telemetry: { ...telemetry, searchType: 'fallback' }
     };
 
   } catch (error) {
-    const latencyMs = Date.now() - startTime;
-
+    const telemetry = createTelemetry({ cleanSearch: cleanSearch, country, page }, startTime);
+    
     logger.error({
-      service: 'ebay',
+      searchType: 'fallback',
       error: error.message,
-      code: error.code,
-      latencyMs
-    }, 'ebay-service:search:error');
+      telemetry
+    }, 'ebay-service:fallback-search:error');
 
-    // Map HTTP errors to AppError (timeout, 5xx, 4xx, circuit breaker)
-    if (error.code === 'CIRCUIT_BREAKER_OPEN') {
-      throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay API circuit breaker is open', {
-        service: 'ebay',
-        reason: 'circuit_breaker_open'
-      });
+    if (error instanceof AppError) {
+      throw error;
     }
 
-    if (error.message.includes('timeout')) {
-      throw new AppError('UPSTREAM_ERROR', 503, 'eBay API request timeout', {
-        service: 'ebay',
-        reason: 'timeout'
-      });
-    }
-
-    if (error.status >= 500) {
-      throw new AppError('UPSTREAM_ERROR', 500, 'eBay API server error', {
-        service: 'ebay',
-        status: error.status,
-        reason: 'server_error'
-      });
-    }
-
-    if (error.status === 429) {
-      throw new AppError('UPSTREAM_ERROR', 429, 'eBay API rate limit exceeded', {
-        service: 'ebay',
-        status: error.status,
-        reason: 'rate_limit'
-      });
-    }
-
-    if (error.status >= 400 && error.status < 500) {
-      throw new AppError('BAD_REQUEST', 400, 'eBay API client error', {
-        service: 'ebay',
-        status: error.status,
-        reason: 'client_error'
-      });
-    }
-
-    // Unknown error
-    throw new AppError('UPSTREAM_ERROR', 503, 'eBay API error', {
+    throw new AppError('UPSTREAM_ERROR', 502, `eBay fallback search failed: ${error.message}`, {
       service: 'ebay',
-      error: error.message,
-      reason: 'unknown_error'
+      cleanSearch: cleanSearch?.substring(0, 50),
+      telemetry
     });
   }
+}
+
+/**
+ * Extract items array from eBay API response with multiple fallback strategies
+ * @param {Object} data - Raw eBay API response
+ * @returns {Array} Extracted and normalized items
+ */
+function extractItemsFromEbayResponse(data) {
+  let items = [];
+  let extractionPath = 'none';
+
+  // Try multiple response structure patterns (eBay Real-Time Data API)
+  if (Array.isArray(data)) {
+    items = data;
+    extractionPath = 'root_array';
+  } else if (data && Array.isArray(data.itemSummaries)) {
+    items = data.itemSummaries;
+    extractionPath = 'itemSummaries';
+  } else if (data && Array.isArray(data.items)) {
+    items = data.items;
+    extractionPath = 'items_array';
+  } else if (data && Array.isArray(data.data)) {
+    items = data.data;
+    extractionPath = 'data_array';
+  } else if (data && Array.isArray(data.results)) {
+    items = data.results;
+    extractionPath = 'results_array';  
+  } else if (data && Array.isArray(data.products)) {
+    items = data.products;
+    extractionPath = 'products_array';
+  } else {
+    logger.warn({
+      availableKeys: data && typeof data === 'object' ? Object.keys(data) : [],
+      dataType: typeof data
+    }, 'ebay-service:extract:no-items-array-found');
+  }
+
+  // Normalize items to standard format
+  const normalizedItems = items.map(item => ({
+    title: item.title || item.name || 'No title',
+    price: item.price || item.current_price || item.sale_price || null,
+    link: item.link || item.url || item.item_url || null,
+    imageUrl: item.image || item.image_url || item.thumbnail || null,
+    source: 'ebay',
+    extractionPath
+  }));
+
+  return normalizedItems;
 }
 
 /**
@@ -248,10 +477,6 @@ async function search({ searchClean, oemNumbers, country, page }) {
  * @param {string} params.itemId - eBay item ID
  * @param {string} params.country - Country code (US, UK, CA, DE)
  * @returns {Promise<Object>} Standardized service response
- * @returns {number} return.status - HTTP status from eBay API
- * @returns {Object} return.raw - Raw eBay API response
- * @returns {Object} return.item - Single item details
- * @returns {Object} return.telemetry - Service-level telemetry
  */
 async function details({ itemId, country }) {
   // TODO Phase 5: Implement eBay details - ONLY if frontend usage confirmed
@@ -265,9 +490,6 @@ async function details({ itemId, country }) {
 /**
  * eBay API health check
  * @returns {Promise<Object>} Health check response
- * @returns {string} return.status - 'healthy' | 'degraded' | 'unhealthy'
- * @returns {number} return.latencyMs - API response time
- * @returns {Object} return.details - Additional health info
  */
 async function health() {
   const startTime = Date.now();
@@ -282,74 +504,32 @@ async function health() {
       latencyMs: latencyMs,
       details: {
         service: 'ebay',
-        baseURL: ebayConfig.baseURL,
-        enabled: ebayConfig.enabled
+        baseURL: ebay.baseUrl,
+        host: ebay.host,
+        timestamp: new Date().toISOString()
       }
     };
+
   } catch (error) {
     const latencyMs = Date.now() - startTime;
-
-    logger.warn({
-      service: 'ebay',
+    
+    logger.error({
       error: error.message,
       latencyMs
-    }, 'ebay-service:health:degraded');
+    }, 'ebay-service:health:error');
 
     return {
-      status: error.status >= 500 ? 'unhealthy' : 'degraded',
+      status: 'unhealthy',
       latencyMs: latencyMs,
+      error: error.message,
       details: {
         service: 'ebay',
-        error: error.message,
-        enabled: ebayConfig.enabled
+        baseURL: ebay.baseUrl,
+        host: ebay.host,
+        timestamp: new Date().toISOString()
       }
     };
   }
-}
-
-/**
- * Extract items from eBay API response with fallback field mapping
- * @param {Object} data - Raw eBay API response
- * @returns {Array} Extracted items array
- */
-function extractItemsFromEbayResponse(data) {
-  // Handle various eBay response formats
-  let items = [];
-
-  if (data && Array.isArray(data.results)) {
-    items = data.results;
-  } else if (data && Array.isArray(data.items)) {
-    items = data.items;
-  } else if (data && Array.isArray(data.products)) {
-    items = data.products;
-  } else if (Array.isArray(data)) {
-    items = data;
-  } else {
-    logger.warn({ 
-      service: 'ebay',
-      dataKeys: Object.keys(data || {})
-    }, 'ebay-service:response:unexpected_format');
-    return [];
-  }
-
-  return items || [];
-}
-
-/**
- * Create service telemetry object
- * @param {Object} params - Search parameters
- * @param {number} startTime - Request start timestamp
- * @returns {Object} Telemetry object
- */
-function createServiceTelemetry(params, startTime) {
-  return {
-    searchCleanLength: params.searchClean?.length || 0,
-    oemNumbersCount: Array.isArray(params.oemNumbers) ? params.oemNumbers.length : 0,
-    country: params.country,
-    page: params.page,
-    latencyMs: Date.now() - startTime,
-    timestamp: new Date().toISOString()
-  };
 }
 
 module.exports = {

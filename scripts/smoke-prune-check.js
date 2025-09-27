@@ -5,9 +5,7 @@
  * Usage: node scripts/smoke-prune-check.js
  * 
  * Tests:
- * - GET /api/amazon/search?searchClean=test → expect 200 or 503
- * - GET /api/ebay/search?searchClean=test → expect 200 or 503  
- * - GET /api/temu/search?searchClean=test → expect 200 or 503
+ * - POST /api/marketplaces with test payload → expect 200 or appropriate error
  * 
  * Exit codes:
  * - 0: All tests passed (200 or 503 responses)
@@ -25,9 +23,7 @@ async function smokeTest() {
   
   // Test endpoints with expected responses
   const tests = [
-    { name: 'Amazon', path: '/api/amazon/search?searchClean=test' },
-    { name: 'eBay', path: '/api/ebay/search?searchClean=test' },
-    { name: 'Temu', path: '/api/temu/search?searchClean=test' }
+    { name: 'Marketplace Aggregator', path: '/api/marketplaces' }
   ];
   
   for (const test of tests) {
@@ -83,9 +79,7 @@ async function smokeTest() {
   
   // Test provider-specific health endpoints (should return 404)
   const healthTests = [
-    '/api/amazon/health',
-    '/api/ebay/health', 
-    '/api/temu/health'
+    '/health' // Global health endpoint only
   ];
   
   for (const healthPath of healthTests) {

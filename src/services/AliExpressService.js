@@ -1,5 +1,5 @@
 /**
- * IO-only to AliExpress RapidAPI. Receives { searchClean, oemNumbers?, country?, page? }. Uses shared http + circuitBreaker. No ranking/policy.
+ * IO-only to AliExpress RapidAPI. Receives { cleanSearch, oemNumbers?, country?, page? }. Uses shared http + circuitBreaker. No ranking/policy.
  * 
  * Responsibilities:
  * - Single purpose: perform IO to AliExpress RapidAPI
@@ -8,7 +8,7 @@
  * - Implement timeouts, retries with backoff, expose typed errors
  * - NO prompt building, NO business rules, NO response ranking
  * 
- * Input: { searchClean, oemNumbers?, country?, page? }
+ * Input: { cleanSearch, oemNumbers?, country?, page? }
  * Output: Raw/minimally normalized RapidAPI response + telemetry metadata
  * 
  * Layer: Services (IO execution only)
@@ -21,7 +21,20 @@ const { createHttpClient, withRetries, withLogging } = require('../utils/http');
 const { withCircuitBreaker } = require('../utils/circuitBreaker');
 const { AppError } = require('../errors/AppError');
 const { logger } = require('../utils/logger');
-const aliexpressConfig = require('../config/aliexpress.config');
+const { aliexpress, config, maskKey } = require('../config/env');
+
+// One-time configuration logging on service initialization
+if (config.features.marketDebug) {
+  logger.info({
+    provider: 'aliexpress',
+    enabled: aliexpress.enabled,
+    host: aliexpress.host,
+    baseUrl: aliexpress.baseUrl,
+    apiKeyLast4: maskKey(aliexpress.apiKey),
+    timeoutMs: aliexpress.timeoutMs,
+    retries: aliexpress.retries
+  }, '[ALIEXPRESS] Service initialized with configuration');
+}
 
 /**
  * Deduplicate items by URL, product ID, or title+price combination
@@ -73,11 +86,11 @@ function deduplicateItems(items) {
 
 // Create configured HTTP client for AliExpress API
 const baseClient = createHttpClient({
-  timeoutMs: aliexpressConfig.timeoutMs,
-  baseURL: aliexpressConfig.baseURL,
+  timeoutMs: aliexpress.timeoutMs,
+  baseURL: aliexpress.baseUrl,
   headers: {
-    'x-rapidapi-key': aliexpressConfig.apiKey,
-    'x-rapidapi-host': aliexpressConfig.host,
+    'x-rapidapi-key': aliexpress.apiKey,
+    'x-rapidapi-host': aliexpress.host,
     'Accept': 'application/json',
     'Accept-Language': 'en-US,en;q=0.9'
   }
@@ -87,8 +100,8 @@ const baseClient = createHttpClient({
 const httpClient = withCircuitBreaker(
   withLogging(
     withRetries(baseClient, {
-      retries: aliexpressConfig.retries,
-      baseDelayMs: aliexpressConfig.baseDelayMs,
+      retries: aliexpress.retries,
+      baseDelayMs: 200, // Standard base delay
       factor: 2
     }),
     { 
@@ -96,7 +109,7 @@ const httpClient = withCircuitBreaker(
       redactHeaders: ['x-rapidapi-key', 'authorization'] 
     }
   ),
-  aliexpressConfig.host // Circuit breaker keyed by hostname
+  aliexpress.host // Circuit breaker keyed by hostname
 );
 
 /**
@@ -107,7 +120,7 @@ const httpClient = withCircuitBreaker(
  */
 function createTelemetry(params, startTime) {
   return {
-    searchCleanLength: params.searchClean?.length || 0,
+    cleanSearchLength: params.cleanSearch?.length || 0,
     oemNumbersCount: Array.isArray(params.oemNumbers) ? params.oemNumbers.length : 0,
     country: params.country,
     page: params.page,
@@ -163,13 +176,13 @@ function createFallbackQuery(originalQuery) {
 /**
  * Search AliExpress marketplace via RapidAPI
  * @param {Object} params - Search parameters
- * @param {string} params.searchClean - Clean search query (required)
+ * @param {string} params.cleanSearch - Clean search query (required)
  * @param {string[]} [params.oemNumbers] - OEM part numbers for context
  * @param {string} [params.country='US'] - Country code
  * @param {number} [params.page=1] - Page number (1-5 limit)
  * @returns {Promise<{status: number, raw: Object, items: Array, telemetry: Object}>}
  */
-async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
+async function search({ cleanSearch, oemNumbers, country = 'US', page = 1 }) {
   const startTime = Date.now();
   
   // Check if service is enabled
@@ -183,7 +196,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
   try {
     // Build query parameters for AliExpress DataHub API
     const queryParams = new URLSearchParams({
-      keywords: searchClean,
+      keywords: cleanSearch,
       page: String(page),
       region: country.toUpperCase(),
       sort: 'relevance',
@@ -193,8 +206,8 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     const url = `/item_search?${queryParams.toString()}`;
     
     // Debug logging for AliExpress API diagnosis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
-      const normalizedQuery = searchClean.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
+    if (config.features.marketDebug) {
+      const normalizedQuery = cleanSearch.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
       logger.info({
         service: 'aliexpress',
         debugMode: true,
@@ -221,26 +234,51 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
           minPrice: '1'
         },
         queryNormalization: {
-          originalLength: searchClean.length,
+          originalLength: cleanSearch.length,
           normalizedLength: normalizedQuery.length,
-          hasNonAscii: searchClean !== normalizedQuery
+          hasNonAscii: cleanSearch !== normalizedQuery
         }
       }, 'aliexpress-service:debug:upstream-request');
     }
     
     logger.debug({
-      searchCleanLength: searchClean.length,
+      cleanSearchLength: cleanSearch.length,
       country,
       page,
       oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0
     }, 'aliexpress-service:search:start');
 
+    // Debug logging before request (MARKET_DEBUG=true)
+    if (config.features.marketDebug) {
+      const fullUrl = `${aliexpress.baseUrl}${url}`;
+      logger.info({
+        provider: 'aliexpress',
+        method: 'GET',
+        fullUrl: fullUrl,
+        'x-rapidapi-host': aliexpress.host,
+        apiKeyLast4: maskKey(aliexpress.apiKey)
+      }, '[DEBUG] Outbound RapidAPI request');
+    }
+
     // Make API request
     const response = await httpClient.get(url);
     const rawData = await parseResponse(response);
     
+    // Debug logging for error responses (MARKET_DEBUG=true)
+    if (response.status >= 400 && config.features.marketDebug) {
+      const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
+      logger.error({
+        provider: 'aliexpress',
+        status: response.status,
+        responseTopLevelKeys: responseKeys,
+        hint: response.status === 403 ? 
+          "403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch." :
+          "Check API status and request parameters"
+      }, '[DEBUG] RapidAPI error response');
+    }
+    
     // Debug logging for response analysis (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
       logger.info({
         service: 'aliexpress',
@@ -282,7 +320,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     }
 
     // Debug logging for extraction results (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       logger.info({
         service: 'aliexpress',
         debugMode: true,
@@ -299,7 +337,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     const { items: dedupedItems, duplicatesRemoved } = deduplicateItems(items);
 
     // Debug logging for deduplication (MARKET_DEBUG=true)
-    if (process.env.MARKET_DEBUG === 'true') {
+    if (config.features.marketDebug) {
       logger.info({
         service: 'aliexpress',
         debugMode: true,
@@ -317,16 +355,16 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     let finalDuplicatesRemoved = duplicatesRemoved;
     
     if (dedupedItems.length === 0 && page === 1) {
-      const fallbackQuery = createFallbackQuery(searchClean);
+      const fallbackQuery = createFallbackQuery(cleanSearch);
       
-      if (fallbackQuery !== searchClean) {
+      if (fallbackQuery !== cleanSearch) {
         // Debug logging for fallback attempt (MARKET_DEBUG=true)
-        if (process.env.MARKET_DEBUG === 'true') {
+        if (config.features.marketDebug) {
           logger.info({
             service: 'aliexpress',
             debugMode: true,
             fallback: {
-              originalQuery: searchClean.replace(/[^\x20-\x7E]/g, '?'),
+              originalQuery: cleanSearch.replace(/[^\x20-\x7E]/g, '?'),
               fallbackQuery: fallbackQuery.replace(/[^\x20-\x7E]/g, '?'),
               reason: 'zero_results_page1'
             }
@@ -371,7 +409,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
           }
           
           // Debug logging for fallback results (MARKET_DEBUG=true)
-          if (process.env.MARKET_DEBUG === 'true') {
+          if (config.features.marketDebug) {
             logger.info({
               service: 'aliexpress',
               debugMode: true,
@@ -393,7 +431,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
       }
     }
 
-    const telemetry = createTelemetry({ searchClean, oemNumbers, country, page }, startTime);
+    const telemetry = createTelemetry({ cleanSearch, oemNumbers, country, page }, startTime);
     
     logger.info({
       status: response.status,
@@ -415,7 +453,7 @@ async function search({ searchClean, oemNumbers, country = 'US', page = 1 }) {
     };
 
   } catch (error) {
-    const telemetry = createTelemetry({ searchClean, oemNumbers, country, page }, startTime);
+    const telemetry = createTelemetry({ cleanSearch, oemNumbers, country, page }, startTime);
     
     logger.error({
       error: error.message,

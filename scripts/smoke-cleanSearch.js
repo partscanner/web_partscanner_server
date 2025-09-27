@@ -197,6 +197,132 @@ async function testProviderSearch(providerName, path) {
 }
 
 /**
+ * Test marketplace aggregator endpoint with vehicle data  
+ */
+async function testAggregatorSearch() {
+  const startTime = performance.now();
+  testResults.total++;
+  
+  const testPayload = {
+    maker: 'KIA',
+    model: 'SPORTAGE',
+    year: 2017,
+    engine: 'G4FJ',
+    userQuery: 'oil pump'
+  };
+  
+  console.log(`\n🧪 Testing Marketplace Aggregator`);
+  console.log(`   POST /api/marketplaces`);
+  console.log(`   Payload: ${JSON.stringify(testPayload)}`);
+  
+  try {
+    const options = {
+      hostname: 'localhost',
+      port: 3001,
+      path: '/api/marketplaces',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-correlation-id': `smoke-aggregator-${Date.now()}`
+      }
+    };
+    
+    const response = await makeRequest(options, JSON.stringify(testPayload));
+    const latency = Math.round(performance.now() - startTime);
+    
+    // Validate response structure
+    const validations = {
+      status_ok: response.status >= 200 && response.status < 300,
+      has_clean_search: response.body?.cleanSearch && typeof response.body.cleanSearch === 'string',
+      has_translated: 'translated' in response.body,
+      has_results: response.body?.results && typeof response.body.results === 'object'
+    };
+    
+    let providersValidation = {
+      expected_providers: ['amazon', 'ebay', 'temu', 'aliexpress', 'madeinchina'],
+      providers_present: 0,
+      providers_with_items: 0,
+      total_items: 0,
+      url_validation_passed: true
+    };
+    
+    if (validations.has_results) {
+      providersValidation.expected_providers.forEach(provider => {
+        if (Array.isArray(response.body.results[provider])) {
+          providersValidation.providers_present++;
+          const items = response.body.results[provider];
+          
+          if (items.length > 0) {
+            providersValidation.providers_with_items++;
+            providersValidation.total_items += items.length;
+            
+            // Check URLs in first few items
+            items.slice(0, 3).forEach(item => {
+              if (!item.url || typeof item.url !== 'string' || !item.url.startsWith('http')) {
+                providersValidation.url_validation_passed = false;
+              }
+            });
+          }
+        }
+      });
+    }
+    
+    // Validate exact cleanSearch format: "KIA SPORTAGE 2017 oil pump G4FJ"
+    const expectedCleanSearch = 'KIA SPORTAGE 2017 oil pump G4FJ';
+    const cleanSearchFormatValid = response.body.cleanSearch === expectedCleanSearch;
+    
+    const success = validations.status_ok && validations.has_clean_search && 
+                   validations.has_results && providersValidation.providers_present === 5 &&
+                   providersValidation.url_validation_passed && cleanSearchFormatValid;
+    
+    if (success) {
+      testResults.passed++;
+      console.log(`   ✅ PASS: Aggregator returned results in ${latency}ms`);
+      console.log(`   📊 Clean search: "${response.body.cleanSearch}"`);
+      console.log(`   📊 Format matches expected: ${cleanSearchFormatValid}`);
+      console.log(`   📊 Providers: ${providersValidation.providers_present}/5 present`);
+      console.log(`   📊 Active providers: ${providersValidation.providers_with_items}`);
+      console.log(`   📊 Total items: ${providersValidation.total_items}`);
+    } else {
+      testResults.failed++;
+      console.log(`   ❌ FAIL: Aggregator validation failed (${latency}ms)`);
+      console.log(`      Status: ${response.status}`);
+      console.log(`      Has cleanSearch: ${validations.has_clean_search}`);
+      console.log(`      CleanSearch format valid: ${cleanSearchFormatValid}`);
+      console.log(`      Expected: "${expectedCleanSearch}"`);
+      console.log(`      Actual: "${response.body.cleanSearch}"`);
+      console.log(`      Has results: ${validations.has_results}`);
+      console.log(`      Providers present: ${providersValidation.providers_present}/5`);
+      console.log(`      URL validation: ${providersValidation.url_validation_passed}`);
+    }
+    
+    testResults.details.push({
+      name: 'Marketplace Aggregator',
+      success,
+      latency,
+      itemCount: providersValidation.total_items,
+      status: response.status,
+      providersActive: providersValidation.providers_with_items,
+      cleanSearch: response.body?.cleanSearch,
+      formatValid: cleanSearchFormatValid
+    });
+    
+  } catch (error) {
+    testResults.failed++;
+    const latency = Math.round(performance.now() - startTime);
+    console.log(`   ❌ FAIL: ${error.message} (${latency}ms)`);
+    
+    testResults.details.push({
+      name: 'Marketplace Aggregator',
+      success: false,
+      latency,
+      error: error.message,
+      status: 0
+    });
+  }
+}
+
+/**
  * Test OEM endpoint with cleanSearch mode (should return cleanSearch only)
  */
 async function testOemCleanSearch() {
@@ -309,12 +435,8 @@ async function runCleanSearchSmokeTests() {
     // Test 1: OEM CleanSearch Normalization (should return cleanSearch, no partNumber)
     await testOemCleanSearch();
     
-    // Test 2-6: All marketplace providers with cleanSearch
-    await testProviderSearch('Amazon', '/api/amazon/search');
-    await testProviderSearch('eBay', '/api/ebay/search');
-    await testProviderSearch('Temu', '/api/temu/search');
-    await testProviderSearch('AliExpress', '/api/aliexpress/search');
-    await testProviderSearch('Made-in-China', '/api/madeinchina/search');
+    // Test 2: Marketplace aggregator endpoint (replaces individual provider endpoints)
+    await testAggregatorSearch();
     
     // Test 7: Global Health Check (should show madeinchina enabled)
     await testHealthCheck();
