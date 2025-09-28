@@ -16,9 +16,12 @@
  */
 
 const { logger } = require('../utils/logger');
-const { canonicalize } = require('../utils/cleanSearch');
+const { canonicalize } = require('../utils/cleanSearch'); // Keep for fallback
+const { buildCleanSearch } = require('../utils/cleanSearchBuilder');
+const { translateHebrew, isTranslationAvailable } = require('../utils/openaiAdapter');
 const { aggregateMarketplaces } = require('../managers/MarketplacesManager');
 const { config } = require('../config/env');
+const { AppError } = require('../errors/AppError');
 
 /**
  * Convert environment variable to boolean
@@ -192,6 +195,9 @@ async function search(req, res, next) {
   try {
     // Extract validated input (VIN is explicitly NOT included in schema)
     const { maker, model, year, userQuery, subModel, engine, engineName, translated, cleanSearch: bodyCleanSearch } = req.body;
+    console.log('########################');
+    console.log('req.body in controller', req.body);
+    console.log('########################');
     
     // Add detailed debug logging at controller entry
     logger.info({
@@ -257,36 +263,60 @@ async function search(req, res, next) {
       queryLength: userQuery?.length || 0
     }, 'marketplaces-controller:search:start');
     
-    // Step 1: Canonicalize search input using utility
-    // Chat layer already translates queries to English, so trust that translation
+    // Step 1: Build cleanSearch using new flow with language detection and dictionary lookup
     const searchInput = {
       maker,
       model,
       year,
-      submodel: subModel,
-      engineName: engineName || engine, // Support both field names
-      userQuery,
-      translated,
-      cleanSearch: bodyCleanSearch
+      engine: engineName || engine, // Support both field names  
+      subModel,
+      userQuery
     };
     
-    const canonical = canonicalize(searchInput);
-    const cleanSearch = canonical.cleanSearch;
+    // Create OpenAI translation function if available
+    const openaiTranslate = isTranslationAvailable() ? 
+      (text) => translateHebrew(text, { maker, model, year }) : 
+      null;
     
-    if (!cleanSearch || cleanSearch === '-, -, -, -, -, -') {
+    const buildResult = await buildCleanSearch(searchInput, {
+      openaiTranslate,
+      enableLogging: true
+    });
+    
+    // Handle errors from cleanSearch building
+    if (buildResult.error) {
+      throw new AppError('VALIDATION_ERROR', 400, `CleanSearch error: ${buildResult.error}`);
+    }
+    
+    const cleanSearch = buildResult.cleanSearch;
+    const metadata = buildResult.metadata;
+    
+    // Define local variables using buildResult
+    const parts = buildResult.parts || null;
+    const translatedOut =
+      (metadata && metadata.translatedPart) ||
+      translated ||
+      buildResult.translated ||
+      null;
+    
+    if (!cleanSearch || cleanSearch.trim().length === 0) {
       throw new AppError('VALIDATION_ERROR', 400, 'Unable to build canonical cleanSearch - insufficient input data');
     }
     
     logger.debug({
       reqId,
-      hasTranslated: Boolean(translated),
-      hasBodyCleanSearch: Boolean(bodyCleanSearch),
       canonicalCleanSearch: cleanSearch,
-      extractedParts: canonical.parts
+      language: metadata.language,
+      dictHit: metadata.dictHit,
+      usedLLM: metadata.usedLLM,
+      originalQuery: metadata.originalQuery,
+      translatedPart: metadata.translatedPart,
+      extractedParts: buildResult.parts
     }, 'marketplaces-controller:search:canonical-clean-search-built');
     
-    // Log the canonical cleanSearch being used
+    // Log the canonical cleanSearch being used with flow details
     console.log(`[CONTROLLER] Canonical cleanSearch: "${cleanSearch}"`);
+    console.log(`[CONTROLLER] Flow: lang=${metadata.language}, dict=${metadata.dictHit}, llm=${metadata.usedLLM}`);
     
     // Step 2: Aggregate marketplace results
     const aggregationResult = await aggregateMarketplaces({
@@ -298,12 +328,12 @@ async function search(req, res, next) {
     
     // Step 3: Build response (exact specification format)
     const response = {
-      cleanSearch: cleanSearch,
-      parts: canonical.parts,
-      translated: translated || cleanSearch, // Use original translated or echo cleanSearch
+      cleanSearch,
+      parts,
+      translated: translatedOut,
       results: aggregationResult.results,
       errors: aggregationResult.errors || {},
-      reqId: reqId
+      reqId
     };
     
     const totalLatency = Date.now() - startTime;
@@ -320,7 +350,7 @@ async function search(req, res, next) {
     logger.info({
       reqId,
       canonicalCleanSearch: cleanSearch,
-      extractedParts: canonical.parts,
+      extractedParts: parts,
       providersQueried: aggregationResult.telemetry.providersQueried,
       providersSucceeded: aggregationResult.telemetry.providersSucceeded,
       totalItems: aggregationResult.telemetry.totalItems,

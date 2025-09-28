@@ -1,7 +1,15 @@
 /**
  * Clean Search Canonicalization Utility - Space-Delimited Format
  * 
- * Responsibilities:
+ * ⚠️  DEPRECATED: This module contains legacy cleanSearch functions with hardcoded fallbacks.
+ * ⚠️  For new implementations, use cleanSearchBuilder.js which includes:
+ * ⚠️  - Language detection (Hebrew vs English)
+ * ⚠️  - Fixed Hebrew dictionary lookup  
+ * ⚠️  - OpenAI LLM fallback for complex Hebrew terms
+ * ⚠️  - Proper template order: {MAKER} {MODEL} {YEAR} {PART} {ENGINE}{SUBMODEL?}
+ * ⚠️  - No hardcoded 'part' fallbacks
+ * 
+ * Legacy Responsibilities:
  * - Normalize marketplace search queries to canonical space-delimited format
  * - Extract structured parts from free-text search strings
  * - Generate consistent "Maker Model Year Submodel EngineName UserQueryEn" format
@@ -11,9 +19,10 @@
  * 
  * Architecture: Utils (stateless, deterministic helpers)
  * Dependencies: None (no IO, no state, no environment reads)
- * Used by: Controllers (MarketplacesController), Managers (MarketplacesManager)
+ * Used by: Legacy code - MarketplacesManager.js still uses finalizeCleanSearch
  * 
  * @module utils/cleanSearch
+ * @deprecated Use cleanSearchBuilder.js instead
  */
 
 /**
@@ -113,8 +122,9 @@ function pickUserQueryEn(userQuery, translated) {
     }
   }
   
+  // DEPRECATED: No longer return 'part' fallback - use cleanSearchBuilder instead
   // Default fallback
-  return 'part';
+  return ''; // Empty string instead of 'part'
 }
 
 /**
@@ -365,7 +375,8 @@ function finalizeCleanSearch(dto) {
   
   // Ensure ASCII-only
   if (!isAsciiOnly(userQueryEn)) {
-    userQueryEn = 'part'; // Safe fallback
+    // DEPRECATED: No longer fallback to 'part' - use cleanSearchBuilder instead
+    userQueryEn = ''; // Empty string instead of 'part'
   }
   
   // Update parts with English user query
