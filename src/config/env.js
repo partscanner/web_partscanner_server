@@ -151,15 +151,14 @@ const config = {
     host: optional(process.env.EBAY_RAPIDAPI_HOST, 'real-time-ebay-data.p.rapidapi.com'),
     baseUrl: optional(process.env.EBAY_RAPIDAPI_BASE_URL, 'https://real-time-ebay-data.p.rapidapi.com'),
     timeoutMs: Number(process.env.EBAY_TIMEOUT_MS) || 10000,
-    retries: Number(process.env.EBAY_RETRIES) || 2,
-    // Configurable paths and parameters
+    retries: 0, // Disabled for eBay to prevent burst requests
+    // Rate limiting configuration
+    rateGapMs: Number(process.env.EBAY_RATELIMIT_MIN_GAP_MS) || 750,
+    maxConcurrency: Number(process.env.EBAY_MAX_CONCURRENCY) || 1,
+    // Single endpoint configuration
     searchPath: optional(process.env.EBAY_SEARCH_PATH, '/ebay_search'),
     searchQueryParam: optional(process.env.EBAY_SEARCH_QUERY_PARAM, 'q'),
-    searchLimitParam: optional(process.env.EBAY_SEARCH_LIMIT_PARAM, 'limit'),
-    fallbackPath: optional(process.env.EBAY_FALLBACK_PATH, '/search_more'),
-    fallbackQueryParam: optional(process.env.EBAY_FALLBACK_QUERY_PARAM, 'query'),
-    fallbackTldParam: optional(process.env.EBAY_FALLBACK_TLD_PARAM, 'tld'),
-    fallbackTldDefault: optional(process.env.EBAY_FALLBACK_TLD_DEFAULT, 'com')
+    searchLimitParam: optional(process.env.EBAY_SEARCH_LIMIT_PARAM, 'limit')
   },
   
   // Temu configuration
@@ -205,7 +204,8 @@ const config = {
   features: {
     marketDebug: bool(process.env.MARKET_DEBUG, false),
     oemSearchEnabled: bool(process.env.OEM_SEARCH_ENABLED, false), // Default disabled for clean search
-    queryNormalizerEnabled: bool(process.env.QUERY_NORMALIZER_ENABLED, true)
+    queryNormalizerEnabled: bool(process.env.QUERY_NORMALIZER_ENABLED, true),
+    ebayHealthCheckEnabled: bool(process.env.EBAY_HEALTHCHECK_ENABLED, false)
   },
   
   // CORS configuration

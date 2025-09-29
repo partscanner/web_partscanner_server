@@ -75,12 +75,11 @@ function normalizeProviderItem(item, source) {
     case 'ebay':
       url = item.link || item.url || item.item_url || item.viewItemURL;
       title = item.title || item.name;
-      image = item.image || item.image_url || item.thumbnail;
+      image = item.image || item.image_url || item.thumbnail || item.imageUrl || null;
       price = item.price || item.current_price || item.sale_price;
       currency = item.currency || 'USD';
       itemId = item.itemId || item.id;
       break;
-      
     case 'madeinchina':
       url = item.product_url || item.url || item.link;
       title = item.product_title || item.title || item.name;

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>eBay API Error</title>
+</head>
+<body>
+    <h1>Service Temporarily Unavailable</h1>
+    <p>The service you requested is temporarily unavailable. Please try again later.</p>
+    <script>
+        // Some tracking or analytics code
+        window.dataLayer = window.dataLayer || [];
+    </script>
+</body>
+</html>

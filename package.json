@@ -7,10 +7,12 @@
     "start": "node src/server.js",
     "test": "jest --runInBand",
     "test:e2e": "jest --runInBand tests/e2e/",
+    "test:ebay": "jest tests/ebay --runInBand",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "smoke:cleanSearch": "node scripts/smoke-cleanSearch.js",
-    "test:vin-privacy": "node scripts/test-vin-privacy.js"
+    "test:vin-privacy": "node scripts/test-vin-privacy.js",
+    "diag:ebay": "node scripts/ebay-diagnose.js --query='iphone' --limit=50 --page=1"
   },
   "dependencies": {
     "cors": "^2.8.5",

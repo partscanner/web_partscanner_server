@@ -1,0 +1,72 @@
+{
+  "href": "https://www.ebay.com/sch/i.html?_nkw=iphone&_sacat=0",
+  "total": 893672,
+  "limit": 50,
+  "offset": 0,
+  "next": "https://www.ebay.com/sch/i.html?_nkw=iphone&_sacat=0&_pgn=2",
+  "itemSummaries": [
+    {
+      "itemId": "256789123456",
+      "legacyItemId": "256789123456",
+      "title": "Apple iPhone 15 Pro 128GB Natural Titanium Unlocked",
+      "itemWebUrl": "https://www.ebay.com/itm/256789123456",
+      "itemHref": "/itm/apple-iphone-15-pro-128gb-natural-titanium-unlocked/256789123456",
+      "image": {
+        "imageUrl": "https://i.ebayimg.com/thumbs/images/g/abc123/s-l200.jpg"
+      },
+      "thumbnailImages": [
+        {
+          "imageUrl": "https://i.ebayimg.com/thumbs/images/g/abc123/s-l64.jpg"
+        }
+      ],
+      "additionalImages": [
+        {
+          "imageUrl": "https://i.ebayimg.com/thumbs/images/g/abc123/s-l400.jpg"
+        }
+      ],
+      "price": {
+        "value": "899.99",
+        "currency": "USD"
+      },
+      "condition": "New",
+      "seller": {
+        "username": "techdeals_official",
+        "feedbackPercentage": 99.8
+      }
+    },
+    {
+      "itemId": "256789123457",
+      "title": "iPhone 14 Case - Clear Protective Cover",
+      "itemWebUrl": "https://www.ebay.com/itm/256789123457",
+      "image": {
+        "imageUrl": "https://i.ebayimg.com/thumbs/images/g/def456/s-l200.jpg"
+      },
+      "price": {
+        "value": "12.99",
+        "currency": "USD"
+      },
+      "condition": "New",
+      "seller": {
+        "username": "phoneaccessories_shop"
+      }
+    },
+    {
+      "itemId": "256789123458",
+      "title": "Used iPhone 12 64GB Blue - Good Condition",
+      "itemHref": "/itm/used-iphone-12-64gb-blue-good-condition/256789123458",
+      "thumbnailImages": [
+        {
+          "imageUrl": "https://i.ebayimg.com/thumbs/images/g/ghi789/s-l64.jpg"
+        }
+      ],
+      "price": {
+        "value": "399.00",
+        "currency": "USD"
+      },
+      "condition": "Used",
+      "seller": {
+        "username": "certified_phones"
+      }
+    }
+  ]
+}
