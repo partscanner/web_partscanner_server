@@ -416,6 +416,9 @@ async function createResponse(payload) {
     // Add optional parameters only if they have values and are supported
     // Note: Some models don't support certain parameters
     const modelName = payload.model || OPENAI_MODEL || 'gpt-4o';
+    console.log('modelName: ', modelName);
+    console.log('==============================================');
+    
     
     // Only add temperature for compatible models (gpt-5 doesn't support temperature)
     if (payload.temperature !== undefined && 

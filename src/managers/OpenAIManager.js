@@ -245,7 +245,8 @@ async function resolveOEM(payload) {
   const currentEnabled = process.env.OPENAI_ENABLED !== 'false';
   const currentMode = process.env.OPENAI_MODE || 'live';
   const useWebSearch = process.env.OPENAI_USE_WEB_SEARCH === 'true';
-  const model = process.env.OPENAI_MODEL || 'gpt-5';
+  // CRITICAL FIX: Trim model name to handle leading/trailing whitespace
+  const model = (process.env.OPENAI_MODEL || 'gpt-5').trim();
   const promptVersion = process.env.OPENAI_PROMPT_VERSION || 'oem-v1.0';
   const schemaVersion = process.env.OPENAI_SCHEMA_VERSION || 'v1.0';
   const maxTokens = Number(process.env.OPENAI_MAX_OUTPUT_TOKENS || 2000); // Increased for GPT-5 reasoning
@@ -677,6 +678,14 @@ async function makeOemRequest(params) {
       content: userPrompt
     }
   ];
+  
+  // [BP9] Log OpenAI request payload
+  const messages = input;
+  console.log('[BP9] openai request payload', { 
+    model, 
+    temperature: 0, 
+    messagesLength: messages?.length 
+  });
 
   const response = await OpenAIService.responses.create({
     model,
@@ -744,6 +753,13 @@ async function processOemResponse(response, vehicle) {
   }
   
   const result = parseResult.value;
+  
+  // [BP10] Log OpenAI mapped response
+  const text = result.translated || result.cleanSearch || '';
+  console.log('[BP10] openai mapped response', {
+    hasText: !!text,
+    textSample: (text || '').slice(0, 50)
+  });
   
   // Map empty string partNumber to null for controller DTO contract
   if (result.partNumber === "") {

@@ -192,6 +192,13 @@ async function search(req, res, next) {
   const startTime = Date.now();
   const reqId = req.id || `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   
+  // [BP1] Log environment configuration at request start
+  console.log('[BP1] ENV', {
+    OPENAI_ENABLED: process.env.OPENAI_ENABLED,
+    OPENAI_MODE: process.env.OPENAI_MODE,
+    OPENAI_MODEL: process.env.OPENAI_MODEL,
+  });
+  
   try {
     // Extract validated input (VIN is explicitly NOT included in schema)
     const { maker, model, year, userQuery, subModel, engine, engineName, translated, cleanSearch: bodyCleanSearch } = req.body;
@@ -273,10 +280,24 @@ async function search(req, res, next) {
       userQuery
     };
     
-    // Create OpenAI translation function if available
-    const openaiTranslate = isTranslationAvailable() ? 
-      (text) => translateHebrew(text, { maker, model, year }) : 
-      null;
+    // [BP2] Check if translation is available
+    console.log('[BP2] isTranslationAvailable?', { 
+      enabled: !!process.env.OPENAI_ENABLED, 
+      mode: process.env.OPENAI_MODE 
+    });
+    
+    // Fixed: Pass engine and source for tracing
+    const finalEngine = engineName || engine;
+    const openaiTranslate = (text) =>
+      translateHebrew(text, { 
+        maker, 
+        model, 
+        year, 
+        engine: finalEngine, 
+        source: 'marketplaces.cleanSearch' 
+      });
+
+
     
     const buildResult = await buildCleanSearch(searchInput, {
       openaiTranslate,
@@ -290,14 +311,11 @@ async function search(req, res, next) {
     
     const cleanSearch = buildResult.cleanSearch;
     const metadata = buildResult.metadata;
+    const telemetry = buildResult.telemetry;
     
     // Define local variables using buildResult
     const parts = buildResult.parts || null;
-    const translatedOut =
-      (metadata && metadata.translatedPart) ||
-      translated ||
-      buildResult.translated ||
-      null;
+    const translatedOut = buildResult.translated || null;
     
     if (!cleanSearch || cleanSearch.trim().length === 0) {
       throw new AppError('VALIDATION_ERROR', 400, 'Unable to build canonical cleanSearch - insufficient input data');
@@ -333,8 +351,16 @@ async function search(req, res, next) {
       translated: translatedOut,
       results: aggregationResult.results,
       errors: aggregationResult.errors || {},
-      reqId
+      reqId,
+      telemetry: telemetry || {
+        fallbackUsed: false,
+        dictHit: false,
+        language: 'unknown'
+      }
     };
+    
+    // [BP3] Log response telemetry before sending
+    console.log('[BP3] RESPONSE.TELEMETRY', response.telemetry || {});
     
     const totalLatency = Date.now() - startTime;
     
