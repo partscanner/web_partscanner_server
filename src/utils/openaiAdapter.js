@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file is already commented out and represents the old OpenAI translation approach.
+// Translation will use Google Translate service in the new architecture.
+
 // /**
 //  * OpenAI Translation Adapter - Bridge to existing OpenAI functionality
 //  * 

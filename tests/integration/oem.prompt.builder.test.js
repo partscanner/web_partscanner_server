@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI/OEM functionality which is not part of the new architecture.
 /**
  * OEM Prompt Builder Integration Tests
  * 
@@ -162,7 +164,7 @@ describe('OEM Prompt Builder', () => {
 
       expect(systemPrompt).toContain('## Validation');
       expect(systemPrompt).toContain('For BMW, validate candidate OEM as 11 numeric digits');
-      expect(systemPrompt).toContain('/^\\d{11}$/');
+      expect(systemPrompt).toContain('/^\d{11}$/');
       expect(systemPrompt).toContain('## Disambiguation Rule (Front Brakes)');
       expect(systemPrompt).toContain('prefer **brake discs/rotors** unless the query clearly says pads');
     });

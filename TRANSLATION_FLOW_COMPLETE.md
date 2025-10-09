@@ -1,3 +1,6 @@
+<!-- DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md -->
+<!-- This document describes OpenAI-based translation which is not part of the new architecture. -->
+
 # Translation Flow Implementation - COMPLETE ✅
 
 **Date**: September 30, 2025  

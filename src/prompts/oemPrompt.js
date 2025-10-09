@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file builds OpenAI prompts for OEM part number extraction.
+// The OEM feature (/api/oem endpoint) is not part of the new architecture.
+
 // /**
 //  * OEM Prompt Builders - Stage 1 (OEM Resolution) prompt construction
 //  *

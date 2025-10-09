@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file defines OpenAI response schemas for OEM extraction.
+// The OEM feature (/api/oem endpoint) is not part of the new architecture.
+
 /**
  * OpenAI JSON Schema - Stage 1 (OEM Resolution) structured output format
  *

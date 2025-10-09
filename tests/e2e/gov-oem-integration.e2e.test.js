@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI/OEM functionality which is not part of the new architecture.
 /**
  * GOV → OEM Integration E2E Test Suite
  * 
@@ -144,7 +146,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
         let vehicleData = null;
 
         test(`should retrieve vehicle data for license ${scenario.licenseNumber}`, async () => {
-          console.log(`\n🚗 Testing license number: ${scenario.licenseNumber}`);
+          console.log(`
+🚗 Testing license number: ${scenario.licenseNumber}`);
           
           const response = await request(app)
             .get(`/api/gov/vehicle/${scenario.licenseNumber}`)
@@ -211,7 +214,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
               throw new Error('Vehicle data not available - GOV lookup failed');
             }
 
-            console.log(`\n🔧 Testing part query: "${partQuery.hebrew}" (${partQuery.english})`);
+            console.log(`
+🔧 Testing part query: "${partQuery.hebrew}" (${partQuery.english})`);
             
             // Build OEM extraction request using GOV vehicle data
             const oemPayload = {
@@ -301,7 +305,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
 
   describe('Data Integrity Validation', () => {
     test('should preserve VIN and engine across complete flow', async () => {
-      console.log('\n🔒 Testing VIN and engine preservation across complete flow');
+      console.log('
+🔒 Testing VIN and engine preservation across complete flow');
       
       const testLicense = '1234567';
       
@@ -350,7 +355,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
     }, E2E_TIMEOUT);
 
     test('should handle Hebrew text correctly throughout flow', async () => {
-      console.log('\n🔤 Testing Hebrew text handling throughout flow');
+      console.log('
+🔤 Testing Hebrew text handling throughout flow');
       
       const hebrewQueries = ['שמנים', 'פילטרים', 'בלמים', 'מצבר'];
       const testLicense = '1234567';
@@ -363,7 +369,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
       expect(govResponse.status).toBe(200);
 
       for (const hebrewQuery of hebrewQueries) {
-        console.log(`\n  Testing Hebrew query: "${hebrewQuery}"`);
+        console.log(`
+  Testing Hebrew query: "${hebrewQuery}"`);
         
         const oemResponse = await request(app)
           .post('/api/oem/extract')
@@ -392,7 +399,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
     }, E2E_TIMEOUT * 2);
 
     test('should maintain architectural boundaries', async () => {
-      console.log('\n🏗️  Testing architectural compliance');
+      console.log('
+🏗️  Testing architectural compliance');
       
       const testLicense = '1234567';
       
@@ -436,7 +444,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
 
   describe('Error Handling and Edge Cases', () => {
     test('should handle non-existent vehicle gracefully', async () => {
-      console.log('\n❌ Testing non-existent vehicle handling');
+      console.log('
+❌ Testing non-existent vehicle handling');
       
       const nonExistentLicense = '9999999';
       
@@ -455,7 +464,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
     }, E2E_TIMEOUT);
 
     test('should validate OEM input parameters', async () => {
-      console.log('\n🔍 Testing OEM input validation');
+      console.log('
+🔍 Testing OEM input validation');
       
       // Test missing required fields
       const invalidPayloads = [
@@ -486,7 +496,8 @@ describe('GOV → OEM Integration E2E Tests', () => {
 
   describe('Performance and Reliability', () => {
     test('should complete full flow within acceptable time', async () => {
-      console.log('\n⏱️  Testing performance of complete flow');
+      console.log('
+⏱️  Testing performance of complete flow');
       
       const startTime = Date.now();
       
@@ -605,12 +616,14 @@ ${scenario.oemTests.map(test => `
 ### Translation Validation
 ${results.scenarios.flatMap(s => s.oemTests || []).map(test => 
   `✅ "${test.partQuery.hebrew}" → "${test.oemResponse.translated}"`
-).join('  \n')}
+).join('  
+')}
 
 ## Errors and Issues
 
 ${results.summary.errors.length > 0 ? 
-  results.summary.errors.map(error => `- ${error}`).join('\n') :
+  results.summary.errors.map(error => `- ${error}`).join('
+') :
   'No errors detected during testing.'
 }
 

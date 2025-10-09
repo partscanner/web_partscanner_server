@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI/OEM functionality which is not part of the new architecture.
 /**
  * Marketplace CleanSearch Vetting E2E Tests
  * Tests deterministic Stage 2 marketplace vetting using cleanSearch from Stage 1

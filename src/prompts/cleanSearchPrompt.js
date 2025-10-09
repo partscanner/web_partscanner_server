@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file builds OpenAI prompts for cleanSearch generation with translation.
+// The new architecture uses Google Translate for translation, not OpenAI prompts.
+
 /**
  * Clean Search Prompt Builder - Generate prompts for OpenAI clean search queries
  * 

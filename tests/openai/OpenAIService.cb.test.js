@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI functionality which is not part of the new architecture.
 /**
  * OpenAI Service - Circuit Breaker Tests
  * Tests circuit breaker state transitions and protection behavior

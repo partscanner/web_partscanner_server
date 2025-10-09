@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file provides AI JSON parsing utilities for OpenAI responses.
+// Not needed in the new architecture which uses Google Translate (returns plain strings).
+
 /**
  * AI JSON Utilities - Safe extraction and validation of JSON from OpenAI responses
  *

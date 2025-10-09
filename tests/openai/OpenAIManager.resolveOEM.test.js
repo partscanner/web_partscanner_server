@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI functionality which is not part of the new architecture.
 /**
  * OpenAI Manager - resolveOEM Production Logic Tests
  * Comprehensive tests for Stage 1 OEM resolution with caching, guardrails, and VIN handling
@@ -138,7 +140,8 @@ describe('OpenAIManager.resolveOEM - Production Logic Tests', () => {
     test('should normalize userQuery input', async () => {
       const payload = {
         vehicle: { make: 'Honda', model: 'Civic', year: 2018 },
-        userQuery: '  brake pads  \n'
+        userQuery: '  brake pads  
+'
       };
 
       // Mock successful OpenAI response

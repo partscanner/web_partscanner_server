@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file implements OpenAI-based OEM resolution and vetting, which is not part of the new architecture.
+// The new architecture uses only Google Translate for translation and removes the OEM feature entirely.
+
 /**
  * OpenAI Manager - Strategy and orchestration for AI-powered automotive parts resolution
  *

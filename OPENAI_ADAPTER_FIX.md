@@ -1,3 +1,6 @@
+<!-- DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md -->
+<!-- This document describes OpenAI adapter issues which are not relevant to the new architecture. -->
+
 # OpenAI Adapter Fix Report
 
 ## Issue Summary

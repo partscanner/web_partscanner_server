@@ -1,3 +1,6 @@
+<!-- DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md -->
+<!-- This document describes OpenAI-based cleanSearch which is not part of the new architecture. -->
+
 # CleanSearch Flow Update Report
 
 **Date:** September 28, 2025  

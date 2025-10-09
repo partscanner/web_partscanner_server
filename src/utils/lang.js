@@ -40,16 +40,27 @@ function isHebrew(text) {
 }
 
 /**
- * Check if text is likely English/ASCII (heuristic)
- * @param {string} text - Text to check for ASCII
- * @returns {boolean} True if text contains only ASCII characters
+ * Check if text is English (ASCII-only characters)
+ * Primary function for language detection per tools/BackendArchitecture.md
+ * @param {string} text - Text to check for English
+ * @returns {boolean} True if text contains only ASCII printable characters
  */
-function isEnglishLikely(text) {
+function isEnglish(text) {
   if (!text || typeof text !== 'string') {
     return false;
   }
   
   return ASCII_PRINTABLE_RANGE.test(text.trim());
+}
+
+/**
+ * Alias for isEnglish - kept for backward compatibility
+ * @param {string} text - Text to check for ASCII
+ * @returns {boolean} True if text contains only ASCII characters
+ * @deprecated Use isEnglish instead
+ */
+function isEnglishLikely(text) {
+  return isEnglish(text);
 }
 
 /**
@@ -120,8 +131,9 @@ function normalizeText(text) {
 }
 
 module.exports = {
+  isEnglish,         // Primary function per architecture
   isHebrew,
-  isEnglishLikely,
+  isEnglishLikely,   // Deprecated alias
   detectLanguage,
   isGenericTerm,
   normalizeText

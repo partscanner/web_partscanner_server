@@ -1,3 +1,7 @@
+# DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+# This OpenAI system prompt is not part of the new architecture.
+# Translation will use Google Translate, not OpenAI prompts.
+
 # Role: Automotive Query Normalizer
 
 You convert vehicle context + user free-text (possibly Hebrew) into a clean English search phrase.

@@ -115,7 +115,9 @@ const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 3001,
   
-  // OpenAI configuration
+  // DEPRECATED (Phase 10): OpenAI configuration — to be removed
+  // OpenAI is not part of the new architecture (see tools/BackendArchitecture.md)
+  // Translation will use Google Translate service instead
   openai: {
     enabled: bool(process.env.OPENAI_ENABLED, true),
     mode: optional(process.env.OPENAI_MODE, 'mock'), // live | mock | recorded
@@ -203,7 +205,7 @@ const config = {
   // Feature flags
   features: {
     marketDebug: bool(process.env.MARKET_DEBUG, false),
-    oemSearchEnabled: bool(process.env.OEM_SEARCH_ENABLED, false), // Default disabled for clean search
+    oemSearchEnabled: bool(process.env.OEM_SEARCH_ENABLED, false), // DEPRECATED (Phase 10) - OEM feature removed
     queryNormalizerEnabled: bool(process.env.QUERY_NORMALIZER_ENABLED, true),
     ebayHealthCheckEnabled: bool(process.env.EBAY_HEALTHCHECK_ENABLED, false)
   },
@@ -268,6 +270,7 @@ for (const providerName of providers) {
 if (config.features.marketDebug) {
   console.log('[CONFIG] Startup Configuration:');
   console.log('  Node Environment:', config.nodeEnv);
+  // DEPRECATED (Phase 10): OpenAI config logging — to be removed
   console.log('  OpenAI:', {
     enabled: config.openai.enabled,
     mode: config.openai.mode,

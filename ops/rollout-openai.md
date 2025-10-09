@@ -1,3 +1,6 @@
+<!-- DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md -->
+<!-- This document describes OpenAI rollout which is not part of the new architecture. -->
+
 # OpenAI Integration - Rollout Strategy & Operational Playbook
 
 ## Overview

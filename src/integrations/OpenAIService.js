@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file is the OpenAI SDK transport layer, which is not part of the new architecture.
+// Translation will use Google Translate service instead.
+
 /**
  * OpenAI Service - Transport-only interface to OpenAI SDK
  *

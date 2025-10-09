@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file builds OpenAI prompts for marketplace listings vetting.
+// Vetting via OpenAI is not part of the new architecture.
+
 /**
  * Result Vetting Prompt Builders - Stage 2 (Listings Vetting) prompt construction
  *

@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file defines the /api/oem endpoint routes for OEM extraction.
+// The OEM feature is not part of the new architecture (only /api/gov and /api/marketplaces).
+
 /**
  * OEM Routes - Vehicle parts identification and OEM resolution
  * 

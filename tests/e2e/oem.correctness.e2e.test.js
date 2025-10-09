@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI/OEM functionality which is not part of the new architecture.
 /**
  * OEM Correctness E2E Tests
  * Tests deterministic Stage 1 OEM resolution across multiple scenarios

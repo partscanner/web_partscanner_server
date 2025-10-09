@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI functionality which is not part of the new architecture.
 /**
  * OpenAI Service - Transport Layer Tests
  * Tests basic HTTP transport functionality, error mapping, and secret redaction

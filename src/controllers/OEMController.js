@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This controller implements the /api/oem endpoint for OEM extraction via OpenAI.
+// The OEM feature is not part of the new architecture (only /api/gov and /api/marketplaces).
+
 /**
  * OEM Controller - Handles OEM part number extraction and vehicle identification
  * 

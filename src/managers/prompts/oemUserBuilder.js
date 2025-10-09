@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file builds OpenAI user prompts for OEM extraction.
+// The OEM feature (/api/oem endpoint) is not part of the new architecture.
+
 /**
  * OEM User Prompt Builder
  * 

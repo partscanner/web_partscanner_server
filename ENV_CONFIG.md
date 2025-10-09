@@ -1,3 +1,6 @@
+<!-- DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md -->
+<!-- This document describes OpenAI configuration which is not part of the new architecture. -->
+
 # Environment Configuration for OpenAI Timeout Issues
 
 ## Current Timeout Problem

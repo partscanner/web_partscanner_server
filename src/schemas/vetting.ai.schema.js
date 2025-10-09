@@ -1,3 +1,7 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This file defines OpenAI response schemas for marketplace vetting.
+// Vetting via OpenAI is not part of the new architecture.
+
 /**
  * OpenAI JSON Schema - Stage 2 (Listings Vetting) structured output format
  *

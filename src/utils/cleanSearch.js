@@ -259,7 +259,49 @@ function extractModel(text, maker) {
 }
 
 /**
+ * Build cleanSearch in canonical format per tools/BackendArchitecture.md
+ * Primary function for creating marketplace search strings
+ * Format: "Maker Model Year Submodel userQuery Engine"
+ * - Submodel is omitted if absent (not replaced with placeholder)
+ * - userQueryEn must be in English
+ * - Normalization: trim, collapse multiple spaces
+ * 
+ * @param {Object} params - Search parameters
+ * @param {string} params.maker - Vehicle manufacturer
+ * @param {string} params.model - Vehicle model
+ * @param {string} params.year - Vehicle year
+ * @param {string} [params.subModel] - Optional submodel/trim
+ * @param {string} params.engine - Engine code/name
+ * @param {string} params.userQueryEn - English user query (part term)
+ * @returns {string} Canonical cleanSearch string
+ */
+function buildCleanSearch({ maker, model, year, subModel, engine, userQueryEn }) {
+  // Normalize inputs: uppercase for vehicle attributes, lowercase for part term
+  const makerNorm = (maker || '').toString().trim().toUpperCase();
+  const modelNorm = (model || '').toString().trim().toUpperCase();
+  const yearNorm = (year || '').toString().trim();
+  const subModelNorm = (subModel || '').toString().trim().toUpperCase();
+  const engineNorm = (engine || '').toString().trim().toUpperCase();
+  const userQueryNorm = (userQueryEn || '').toString().trim().toLowerCase();
+  
+  // Build canonical format: Maker Model Year [Submodel?] userQuery Engine
+  // Omit subModel token entirely if not provided (per architecture)
+  const tokens = [];
+  
+  if (makerNorm) tokens.push(makerNorm);
+  if (modelNorm) tokens.push(modelNorm);
+  if (yearNorm) tokens.push(yearNorm);
+  if (subModelNorm) tokens.push(subModelNorm);  // Optional - omit if empty
+  if (userQueryNorm) tokens.push(userQueryNorm);
+  if (engineNorm) tokens.push(engineNorm);
+  
+  // Join with single spaces and collapse any multiple spaces
+  return tokens.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
  * Generate canonical cleanSearch string from parts and English user query
+ * Legacy function - use buildCleanSearch for new code
  * @param {Object} parts - Structured vehicle parts
  * @param {string} parts.maker - Vehicle manufacturer
  * @param {string} parts.model - Vehicle model
@@ -268,21 +310,18 @@ function extractModel(text, maker) {
  * @param {string} parts.engineName - Engine code/name
  * @param {string} userQueryEn - English user query term
  * @returns {string} Canonical space-delimited cleanSearch string
+ * @deprecated Use buildCleanSearch instead
  */
 function toCanonicalCleanSearch(parts, userQueryEn) {
-  // Ensure all parts are strings and uppercase where appropriate
-  const maker = (parts.maker || '').toString().trim().toUpperCase();
-  const model = (parts.model || '').toString().trim().toUpperCase();
-  const year = (parts.year || '').toString().trim();
-  const submodel = (parts.submodel || '').toString().trim().toUpperCase();
-  const engineName = (parts.engineName || '').toString().trim().toUpperCase();
-  const userQuery = (userQueryEn || '').toString().trim().toLowerCase();
-  
-  // Build space-delimited format: "Maker Model Year Submodel EngineName UserQueryEn"
-  // Empty fields are preserved as blank spaces (no dashes, no commas)
-  const tokens = [maker, model, year, submodel, engineName, userQuery];
-  
-  return tokens.join(' ').replace(/\s+/g, ' ').trim();
+  // Delegate to new buildCleanSearch function
+  return buildCleanSearch({
+    maker: parts.maker,
+    model: parts.model,
+    year: parts.year,
+    subModel: parts.submodel,
+    engine: parts.engineName,
+    userQueryEn: userQueryEn
+  });
 }
 
 /**
@@ -392,9 +431,10 @@ function finalizeCleanSearch(dto) {
 }
 
 module.exports = {
+  buildCleanSearch,      // Primary function per architecture
   canonicalize,
   finalizeCleanSearch,
-  toCanonicalCleanSearch,
+  toCanonicalCleanSearch, // Legacy alias
   pickUserQueryEn,
   isAsciiOnly,
   extractYear,
