@@ -166,7 +166,7 @@ import marketplacesRouter from './src/routes/marketplaces.routes.js';
 import govRouter from './src/routes/gov.routes.js';
 import debugRouter from './src/routes/debug.routes.js';
 // const carImageRoutes = require('./src/routes/carImage.js'); // Disabled for now
-import oemRoutes from './src/routes/oem.routes.js';
+// OEM routes removed - feature deprecated (Phase 10)
 
 const app = express();
 
@@ -279,7 +279,7 @@ app.get('/health', (req, res) => {
 // API routes mounting
 app.use('/api/marketplaces', marketplacesRouter);
 app.use('/api/gov', govRouter);
-app.use('/api/oem', oemRoutes); // Now CommonJS compatible
+// /api/oem removed - feature deprecated (Phase 10)
 app.use('/api/__debug', debugRouter); // Development debugging routes
 // app.use("/api/car-image", carImageRoutes); // Disabled for now
 // app.use("/api/verify", verifyListingsRoutes); // TODO: Add verifyListingsRoutes import

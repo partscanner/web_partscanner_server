@@ -47,17 +47,10 @@ const OPENAI_PATTERNS = [
   /cleanSearchBuilder/,                             // cleanSearchBuilder (legacy, deleted in Phase 08)
 ];
 
-// Files explicitly allowed to have OpenAI (deprecated, will be removed Phase 10)
-// Phase 08: Removed cleanSearchBuilder.js and translatePart.js (deleted)
+// Files explicitly allowed to have OpenAI
+// Phase 10: All deprecated OpenAI/OEM files removed
 const DEPRECATED_ALLOWLIST = [
-  'src/managers/OpenAIManager.js',
-  'src/integrations/OpenAIService.js',
-  'src/controllers/OEMController.js',
-  'src/prompts/cleanSearchPrompt.js',
-  'src/prompts/oemPrompt.js',
-  'src/prompts/resultVettingPrompt.js',
-  'src/utils/aiJson.js',
-  'src/utils/openaiAdapter.js',
+  // Empty - all deprecated files have been removed
 ];
 
 // Scan file for OpenAI patterns

@@ -14,7 +14,7 @@
  * @module schemas/marketplaces
  */
 
-const z = require('zod');
+import { z } from 'zod';
 
 /**
  * Schema for POST /api/marketplaces aggregated search request

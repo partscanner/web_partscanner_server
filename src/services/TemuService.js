@@ -17,11 +17,11 @@
  * @module services/TemuService
  */
 
-const { createHttpClient, withRetries, withLogging } = require('../utils/http');
-const { withCircuitBreaker } = require('../utils/circuitBreaker');
-const { AppError } = require('../errors/AppError');
-const { logger } = require('../utils/logger');
-const { temu, config, maskKey } = require('../config/env');
+import { createHttpClient, withRetries, withLogging } from '../utils/http.js';
+import { withCircuitBreaker } from '../utils/circuitBreaker.js';
+import { AppError } from '../errors/AppError.js';
+import { logger } from '../utils/logger.js';
+import { temu, config, maskKey } from '../config/env.js';
 
 // One-time configuration logging on service initialization
 if (config.features.marketDebug) {
@@ -434,7 +434,7 @@ function createServiceTelemetry(params, startTime) {
   };
 }
 
-module.exports = {
+export {
   search,
   details,
   health,

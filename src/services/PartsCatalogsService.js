@@ -18,7 +18,7 @@
 
 const partsCatalogsClient = require('../clients/partsCatalogs.client');
 const partsCatalogsConfig = require('../config/partsCatalogs.config');
-const { logger } = require('../utils/logger');
+import { logger } from '../utils/logger.js';
 
 /**
  * Search for OEM parts by VIN (PLACEHOLDER IMPLEMENTATION)
@@ -90,7 +90,7 @@ async function healthCheck() {
   };
 }
 
-module.exports = {
+export {
   searchPartsByVin,
   healthCheck,
 };

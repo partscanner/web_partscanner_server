@@ -122,17 +122,8 @@ const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 3001,
 
-  // DEPRECATED (Phase 10): OpenAI configuration — to be removed
-  // OpenAI is not part of the new architecture (see tools/BackendArchitecture.md)
-  // Translation will use Google Translate service instead
-  openai: {
-    enabled: bool(process.env.OPENAI_ENABLED, true),
-    mode: optional(process.env.OPENAI_MODE, 'mock'), // live | mock | recorded
-    model: optional(process.env.OPENAI_MODEL, 'gpt-4o'),
-    apiKey: optional(process.env.OPENAI_API_KEY, ''),
-    timeoutMs: Number(process.env.OPENAI_TIMEOUT_MS) || 30000,
-    maxTokens: Number(process.env.OPENAI_MAX_OUTPUT_TOKENS) || 500,
-  },
+  // OpenAI removed - feature deprecated (Phase 10)
+  // Translation now uses Google Translate service (see tools/BackendArchitecture.md)
 
   // Amazon configuration
   amazon: {
@@ -292,13 +283,7 @@ for (const providerName of providers) {
 if (config.features.marketDebug) {
   console.log('[CONFIG] Startup Configuration:');
   console.log('  Node Environment:', config.nodeEnv);
-  // DEPRECATED (Phase 10): OpenAI config logging — to be removed
-  console.log('  OpenAI:', {
-    enabled: config.openai.enabled,
-    mode: config.openai.mode,
-    model: config.openai.model,
-    hasApiKey: !!config.openai.apiKey,
-  });
+  // OpenAI config removed - feature deprecated (Phase 10)
   console.log('  Amazon:', {
     enabled: config.amazon.enabled,
     host: config.amazon.host,
@@ -333,6 +318,24 @@ if (config.features.marketDebug) {
 }
 
 // Export configuration and helpers
-export { config, bool, must, optional, maskKey, assertHostMatchesBaseURL };
+// Named exports for services
+const { amazon, ebay, madeinchina, temu, aliexpress, partsCatalogs, gov } = config;
+
+export { 
+  config, 
+  bool, 
+  must, 
+  optional, 
+  maskKey, 
+  assertHostMatchesBaseURL,
+  // Service-specific exports
+  amazon,
+  ebay,
+  madeinchina,
+  temu,
+  aliexpress,
+  partsCatalogs,
+  gov
+};
 
 export default config;
