@@ -1,6 +1,6 @@
-import fetch from 'node-fetch';
+const fetch = require('node-fetch');
 
-export async function httpGet(url, headers = {}) {
+async function httpGet(url, headers = {}) {
   const res = await fetch(url, { method: 'GET', headers });
   const text = await res.text(); // preservamos el body aunque no sea JSON
   return {
@@ -10,3 +10,7 @@ export async function httpGet(url, headers = {}) {
     bodyText: text,
   };
 }
+
+module.exports = {
+  httpGet,
+};
