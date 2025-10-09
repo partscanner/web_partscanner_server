@@ -1,3 +1,13 @@
+// TODO(Phase 08): LEGACY FILE - Replace with GoogleTranslatorService
+// This file uses OpenAIService directly for Hebrew-to-English translation
+// 
+// Migration plan (Phase 08):
+// 1. Implement services/GoogleTranslatorService.js::translateToEnglish()
+// 2. Update MarketplacesController to use Google Translate directly
+// 3. Delete this file after cleanSearchBuilder.js is removed
+//
+// Current status: LEGACY - called by cleanSearchBuilder.js (active flow)
+
 /**
  * Part Translation - Strict translate-only LLM for Hebrew car parts
  * 

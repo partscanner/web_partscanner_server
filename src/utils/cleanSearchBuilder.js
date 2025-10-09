@@ -1,3 +1,16 @@
+// TODO(Phase 08): LEGACY FILE - Replace entire file with canonical utilities
+// This file uses OpenAI indirectly via translatePart.js → OpenAIService.js
+// 
+// Migration plan (Phase 08):
+// 1. Replace in MarketplacesController with:
+//    - utils/lang.js::isEnglish() for detection
+//    - services/GoogleTranslatorService.js::translateToEnglish() for translation
+//    - utils/cleanSearch.js::buildCleanSearch() for format
+// 2. Delete this file after migration complete
+// 3. Delete utils/translatePart.js (OpenAI dependency)
+//
+// Current status: LEGACY - actively used by /api/marketplaces
+
 // /**
 //  * Enhanced CleanSearch Builder - New flow with language detection and dictionary lookup
 //  *

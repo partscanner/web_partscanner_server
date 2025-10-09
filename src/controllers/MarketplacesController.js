@@ -16,6 +16,11 @@
  */
 
 const { logger } = require('../utils/logger');
+// TODO(Phase 08): Replace legacy cleanSearchBuilder with canonical utilities
+// - Use utils/lang.js::isEnglish() for language detection
+// - Use services/GoogleTranslatorService.js::translateToEnglish() for translation
+// - Use utils/cleanSearch.js::buildCleanSearch() for canonical format
+// Current: cleanSearchBuilder → translatePart → OpenAIService (LEGACY path)
 const { buildCleanSearch } = require('../utils/cleanSearchBuilder');
 const { aggregateMarketplaces } = require('../managers/MarketplacesManager');
 const { config } = require('../config/env');
@@ -328,6 +333,9 @@ async function search(req, res, next) {
     });
     
     // Step 3: Build response (exact specification format)
+    // TODO(Phase 08): Fix telemetry to match architecture spec
+    // Current fields:  { language, fallbackUsed, dictHit }
+    // Expected fields: { languageDetected: "en"|"non-en", translatedUsed: boolean, cleanSearch: string }
     const response = {
       cleanSearch,
       parts,
