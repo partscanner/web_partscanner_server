@@ -16,9 +16,7 @@
  */
 
 const { logger } = require('../utils/logger');
-const { canonicalize } = require('../utils/cleanSearch'); // Keep for fallback
 const { buildCleanSearch } = require('../utils/cleanSearchBuilder');
-const { translateHebrew, isTranslationAvailable } = require('../utils/openaiAdapter');
 const { aggregateMarketplaces } = require('../managers/MarketplacesManager');
 const { config } = require('../config/env');
 const { AppError } = require('../errors/AppError');
@@ -271,36 +269,20 @@ async function search(req, res, next) {
     }, 'marketplaces-controller:search:start');
     
     // Step 1: Build cleanSearch using new flow with language detection and dictionary lookup
+    const finalEngine = engineName || engine;
     const searchInput = {
       maker,
       model,
       year,
-      engine: engineName || engine, // Support both field names  
+      engine: finalEngine,
       subModel,
       userQuery
     };
     
-    // [BP2] Check if translation is available
-    console.log('[BP2] isTranslationAvailable?', { 
-      enabled: !!process.env.OPENAI_ENABLED, 
-      mode: process.env.OPENAI_MODE 
-    });
-    
-    // Fixed: Pass engine and source for tracing
-    const finalEngine = engineName || engine;
-    const openaiTranslate = (text) =>
-      translateHebrew(text, { 
-        maker, 
-        model, 
-        year, 
-        engine: finalEngine, 
-        source: 'marketplaces.cleanSearch' 
-      });
-
-
+    // Log incoming request with requestId
+    console.log(`[MARKETPLACES][${req.requestId}] IN userQuery="${userQuery}" maker="${maker}" model="${model}" year="${year}" engine="${finalEngine || 'none'}"`);
     
     const buildResult = await buildCleanSearch(searchInput, {
-      openaiTranslate,
       enableLogging: true
     });
     
@@ -321,6 +303,9 @@ async function search(req, res, next) {
       throw new AppError('VALIDATION_ERROR', 400, 'Unable to build canonical cleanSearch - insufficient input data');
     }
     
+    // Log cleanSearch result with complete tracing info
+    console.log(`[MARKETPLACES][${req.requestId}] CLEAN parts.part="${buildResult.parts?.part}" cleanSearch="${cleanSearch}" lang="${telemetry?.language}" dictHit=${telemetry?.dictHit} usedLLM=${telemetry?.fallbackUsed}`);
+    
     logger.debug({
       reqId,
       canonicalCleanSearch: cleanSearch,
@@ -332,11 +317,9 @@ async function search(req, res, next) {
       extractedParts: buildResult.parts
     }, 'marketplaces-controller:search:canonical-clean-search-built');
     
-    // Log the canonical cleanSearch being used with flow details
-    console.log(`[CONTROLLER] Canonical cleanSearch: "${cleanSearch}"`);
-    console.log(`[CONTROLLER] Flow: lang=${metadata.language}, dict=${metadata.dictHit}, llm=${metadata.usedLLM}`);
-    
     // Step 2: Aggregate marketplace results
+    console.log(`[MARKETPLACES][${req.requestId}] CALL providers with cleanSearch="${cleanSearch}"`);
+    
     const aggregationResult = await aggregateMarketplaces({
       cleanSearch: cleanSearch,
       country: 'US', // Fixed to US for now

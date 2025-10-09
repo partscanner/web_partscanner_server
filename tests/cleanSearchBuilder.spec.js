@@ -1,58 +1,26 @@
 /**
  * CleanSearch Builder Unit Tests
  * 
- * Tests the buildCleanSearch function in isolation with mocked translation.
+ * Tests the buildCleanSearch function with translate-only LLM fallback.
+ * Covers: English passthrough, Hebrew dict-hit, Hebrew dict-miss with LLM.
  */
 
 const { buildCleanSearch } = require('../src/utils/cleanSearchBuilder');
 
-describe('cleanSearchBuilder', () => {
-  describe('buildCleanSearch with LLM translation', () => {
-    it('applies translated term into cleanSearch and parts', async () => {
-      // Mock translator that returns English translation
-      const openaiTranslate = async (text) => ({ 
-        translated: 'turbo', 
-        language: 'he', 
-        usedLLM: true,
-        confidence: 0.85
-      });
-      
-      const out = await buildCleanSearch(
-        { 
-          maker: 'BMW', 
-          model: 'X5', 
-          year: 2020, 
-          engine: 'N55', 
-          userQuery: 'טורבו' 
-        },
-        { openaiTranslate }
-      );
+// Mock the translatePart module
+jest.mock('../src/utils/translatePart', () => ({
+  translatePartToEnglish: jest.fn()
+}));
 
-      // Validate parts structure
-      expect(out.parts).toBeDefined();
-      expect(out.parts.part).toBe('turbo');
-      expect(out.parts.maker).toBe('BMW');
-      expect(out.parts.model).toBe('X5');
-      expect(out.parts.year).toBe(2020);
-      expect(out.parts.engine).toBe('N55');
-      
-      // Validate cleanSearch format
-      expect(out.cleanSearch).toBe('BMW X5 2020 turbo N55');
-      
-      // Validate translated field
-      expect(out.translated).toBe('turbo');
-      
-      // Validate telemetry
-      expect(out.telemetry).toBeDefined();
-      expect(out.telemetry.fallbackUsed).toBe(true);
-      expect(out.telemetry.language).toBe('he');
-      expect(out.telemetry.dictHit).toBe(false);
-    });
+const { translatePartToEnglish } = require('../src/utils/translatePart');
 
+describe('cleanSearchBuilder - translate-only LLM fallback', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  describe('English queries (passthrough, no LLM)', () => {
     it('uses English term directly without translation', async () => {
-      // No translator needed for English
-      const openaiTranslate = jest.fn();
-      
       const out = await buildCleanSearch(
         { 
           maker: 'BMW', 
@@ -61,7 +29,7 @@ describe('cleanSearchBuilder', () => {
           engine: 'N55', 
           userQuery: 'turbo' 
         },
-        { openaiTranslate }
+        { enableLogging: false }
       );
 
       // Should use English term as-is
@@ -74,40 +42,99 @@ describe('cleanSearchBuilder', () => {
       expect(out.telemetry.language).toBe('en');
       
       // Translator should NOT be called
-      expect(openaiTranslate).not.toHaveBeenCalled();
+      expect(translatePartToEnglish).not.toHaveBeenCalled();
+    });
+
+    it('handles multi-word English queries', async () => {
+      const out = await buildCleanSearch(
+        { 
+          maker: 'TOYOTA', 
+          model: 'CAMRY', 
+          year: 2015, 
+          userQuery: 'oil filter' 
+        },
+        { enableLogging: false }
+      );
+
+      expect(out.parts.part).toBe('oil filter');
+      expect(out.cleanSearch).toBe('TOYOTA CAMRY 2015 oil filter');
+      expect(out.translated).toBeNull();
+      expect(out.telemetry.fallbackUsed).toBe(false);
+      expect(out.telemetry.language).toBe('en');
+      expect(translatePartToEnglish).not.toHaveBeenCalled();
     });
 
     it('handles missing engine gracefully', async () => {
-      const openaiTranslate = async () => ({ 
-        translated: 'turbo', 
-        language: 'he', 
-        usedLLM: true 
-      });
-      
       const out = await buildCleanSearch(
         { 
           maker: 'BMW', 
           model: 'X5', 
           year: 2020, 
           // No engine
-          userQuery: 'טורבו' 
+          userQuery: 'turbo' 
         },
-        { openaiTranslate }
+        { enableLogging: false }
       );
 
-      // Should still build valid cleanSearch without engine
       expect(out.parts.part).toBe('turbo');
       expect(out.cleanSearch).toBe('BMW X5 2020 turbo');
-      expect(out.translated).toBe('turbo');
+      expect(out.translated).toBeNull();
+      expect(translatePartToEnglish).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Hebrew queries with dictionary hit (no LLM)', () => {
+    it('uses dictionary translation for known Hebrew term', async () => {
+      const out = await buildCleanSearch(
+        { 
+          maker: 'BMW', 
+          model: 'X5', 
+          year: 2020, 
+          engine: 'N55', 
+          userQuery: 'בלמים' // Hebrew for "brakes"
+        },
+        { enableLogging: false }
+      );
+
+      // Should use dictionary translation
+      expect(out.parts.part).toBe('brakes');
+      expect(out.cleanSearch).toBe('BMW X5 2020 brakes N55');
+      
+      // Should NOT use LLM (dict hit)
+      expect(out.translated).toBeNull();
+      expect(out.telemetry.fallbackUsed).toBe(false);
+      expect(out.telemetry.dictHit).toBe(true);
+      expect(out.telemetry.language).toBe('he');
+      
+      // Translator should NOT be called
+      expect(translatePartToEnglish).not.toHaveBeenCalled();
     });
 
-    it('handles translator returning null/empty', async () => {
-      // Translator returns empty result
-      const openaiTranslate = async () => ({ 
-        translated: null, 
-        language: 'he', 
-        usedLLM: false 
-      });
+    it('uses dictionary for "מסנן שמן" (oil filter)', async () => {
+      const out = await buildCleanSearch(
+        { 
+          maker: 'TOYOTA', 
+          model: 'CAMRY', 
+          year: 2015, 
+          userQuery: 'מסנן שמן' // Hebrew for "oil filter"
+        },
+        { enableLogging: false }
+      );
+
+      expect(out.parts.part).toBe('oil filter');
+      expect(out.cleanSearch).toBe('TOYOTA CAMRY 2015 oil filter');
+      expect(out.translated).toBeNull();
+      expect(out.telemetry.fallbackUsed).toBe(false);
+      expect(out.telemetry.dictHit).toBe(true);
+      expect(out.telemetry.language).toBe('he');
+      expect(translatePartToEnglish).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Hebrew queries with dictionary miss (LLM fallback)', () => {
+    it('calls LLM translate-only for unknown Hebrew phrase', async () => {
+      // Mock LLM to return English translation
+      translatePartToEnglish.mockResolvedValue('brake pads');
       
       const out = await buildCleanSearch(
         { 
@@ -115,38 +142,195 @@ describe('cleanSearchBuilder', () => {
           model: 'X5', 
           year: 2020, 
           engine: 'N55', 
-          userQuery: 'טורבו' 
+          userQuery: 'רפידות בלם מיוחדות' // Not in dictionary
         },
-        { openaiTranslate }
+        { enableLogging: false }
       );
 
-      // Should fallback to original (normalized)
-      expect(out.parts.part).toBeDefined();
-      expect(out.cleanSearch).toContain('BMW');
-      expect(out.cleanSearch).toContain('X5');
-      expect(out.cleanSearch).toContain('2020');
+      // Should use LLM translation
+      expect(out.parts.part).toBe('brake pads');
+      expect(out.cleanSearch).toBe('BMW X5 2020 brake pads N55');
+      
+      // Should mark as LLM-translated
+      expect(out.translated).toBe('brake pads');
+      expect(out.telemetry.fallbackUsed).toBe(true);
+      expect(out.telemetry.dictHit).toBe(false);
+      expect(out.telemetry.language).toBe('he');
+      
+      // Translator should be called once
+      expect(translatePartToEnglish).toHaveBeenCalledTimes(1);
+      expect(translatePartToEnglish).toHaveBeenCalledWith(
+        'רפידות בלם מיוחדות',
+        { enableLogging: false }
+      );
+    });
+
+    it('translates complex Hebrew phrase with LLM', async () => {
+      translatePartToEnglish.mockResolvedValue('cabin air filter');
+      
+      const out = await buildCleanSearch(
+        { 
+          maker: 'ALFA ROMEO', 
+          model: '159', 
+          year: 2009, 
+          engine: '939A5000', 
+          userQuery: 'מסנן אוויר תא נוסעים' // Complex phrase
+        },
+        { enableLogging: false }
+      );
+
+      expect(out.parts.part).toBe('cabin air filter');
+      expect(out.cleanSearch).toBe('ALFA ROMEO 159 2009 cabin air filter 939A5000');
+      expect(out.translated).toBe('cabin air filter');
+      expect(out.telemetry.fallbackUsed).toBe(true);
+      expect(out.telemetry.dictHit).toBe(false);
+      expect(out.telemetry.language).toBe('he');
+      expect(translatePartToEnglish).toHaveBeenCalledTimes(1);
+    });
+
+    it('handles LLM returning multi-word translation', async () => {
+      translatePartToEnglish.mockResolvedValue('oil filter');
+      
+      const out = await buildCleanSearch(
+        { 
+          maker: 'TOYOTA', 
+          model: 'CAMRY', 
+          year: 2015, 
+          userQuery: 'פילטר של שמן' // Dict miss (different phrasing)
+        },
+        { enableLogging: false }
+      );
+
+      expect(out.parts.part).toBe('oil filter');
+      expect(out.cleanSearch).toBe('TOYOTA CAMRY 2015 oil filter');
+      expect(out.translated).toBe('oil filter');
+      expect(out.telemetry.fallbackUsed).toBe(true);
+      expect(translatePartToEnglish).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('buildCleanSearch without translator', () => {
-    it('handles missing translator for Hebrew input', async () => {
+  describe('LLM error handling', () => {
+    it('propagates AppError when LLM fails validation', async () => {
+      // Mock LLM to throw AppError (validation failed)
+      const { AppError } = require('../src/errors/AppError');
+      translatePartToEnglish.mockRejectedValue(
+        new AppError('TRANSLATION_FAILED', 400, 'Unable to translate to valid English part name')
+      );
+      
+      await expect(buildCleanSearch(
+        { 
+          maker: 'BMW', 
+          model: 'X5', 
+          year: 2020, 
+          userQuery: 'חלק לא ידוע' // Unknown Hebrew
+        },
+        { enableLogging: false }
+      )).rejects.toThrow('Unable to translate');
+      
+      try {
+        await buildCleanSearch(
+          { 
+            maker: 'BMW', 
+            model: 'X5', 
+            year: 2020, 
+            userQuery: 'חלק לא ידוע'
+          },
+          { enableLogging: false }
+        );
+      } catch (error) {
+        expect(error).toBeInstanceOf(AppError);
+        expect(error.code).toBe('TRANSLATION_FAILED');
+      }
+    });
+
+    it('propagates AppError when LLM returns forbidden generic', async () => {
+      const { AppError } = require('../src/errors/AppError');
+      translatePartToEnglish.mockRejectedValue(
+        new AppError('TRANSLATION_FAILED', 400, 'Contains forbidden generic: "part"')
+      );
+      
+      await expect(buildCleanSearch(
+        { 
+          maker: 'BMW', 
+          model: 'X5', 
+          year: 2020, 
+          userQuery: 'שאילתה'
+        },
+        { enableLogging: false }
+      )).rejects.toThrow('forbidden generic');
+    });
+
+    it('wraps unexpected errors in AppError', async () => {
+      // Mock unexpected error (not AppError)
+      translatePartToEnglish.mockRejectedValue(new Error('Network timeout'));
+      
+      await expect(buildCleanSearch(
+        { 
+          maker: 'BMW', 
+          model: 'X5', 
+          year: 2020, 
+          userQuery: 'חלק'
+        },
+        { enableLogging: false }
+      )).rejects.toThrow('Unexpected translation error');
+    });
+  });
+
+  describe('Telemetry validation', () => {
+    it('sets correct telemetry for English queries', async () => {
       const out = await buildCleanSearch(
         { 
           maker: 'BMW', 
           model: 'X5', 
           year: 2020, 
-          engine: 'N55', 
-          userQuery: 'טורבו' 
+          userQuery: 'turbo' 
         },
-        { openaiTranslate: null }
+        { enableLogging: false }
       );
 
-      // Should use original Hebrew term (best effort)
-      expect(out.parts).toBeDefined();
-      expect(out.cleanSearch).toContain('BMW');
-      expect(out.cleanSearch).toContain('X5');
-      expect(out.cleanSearch).toContain('2020');
-      expect(out.telemetry.fallbackUsed).toBe(false);
+      expect(out.telemetry).toEqual({
+        fallbackUsed: false,
+        dictHit: false,
+        language: 'en'
+      });
+    });
+
+    it('sets correct telemetry for Hebrew dict-hit', async () => {
+      const out = await buildCleanSearch(
+        { 
+          maker: 'BMW', 
+          model: 'X5', 
+          year: 2020, 
+          userQuery: 'בלמים'
+        },
+        { enableLogging: false }
+      );
+
+      expect(out.telemetry).toEqual({
+        fallbackUsed: false,
+        dictHit: true,
+        language: 'he'
+      });
+    });
+
+    it('sets correct telemetry for Hebrew dict-miss with LLM', async () => {
+      translatePartToEnglish.mockResolvedValue('brake pads');
+      
+      const out = await buildCleanSearch(
+        { 
+          maker: 'BMW', 
+          model: 'X5', 
+          year: 2020, 
+          userQuery: 'רפידות מיוחדות' // Not in dictionary
+        },
+        { enableLogging: false }
+      );
+
+      expect(out.telemetry).toEqual({
+        fallbackUsed: true, // LLM was used
+        dictHit: false,
+        language: 'he'
+      });
     });
   });
 });

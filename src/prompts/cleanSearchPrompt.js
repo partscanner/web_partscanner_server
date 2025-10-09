@@ -20,6 +20,8 @@
  * @returns {string} System prompt for OpenAI
  */
 function buildSystemPrompt() {
+  console.log('buildSystemPrompt');
+  
   return `You are a CleanSearch builder for car parts marketplaces.
 
 CRITICAL:

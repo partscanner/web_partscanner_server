@@ -214,8 +214,13 @@ function shouldDisableEbay() {
  * @param {number} params.page - Page number (1-5)
  * @returns {Promise<{status: number, raw: Object, items: Array, telemetry: Object}>}
  */
-async function search({ cleanSearch, oemNumbers, country = 'US', page = 1 }) {
+async function search({ cleanSearch, oemNumbers, country = 'US', page = 1, correlationId }) {
   const startTime = Date.now();
+  
+  // Log incoming cleanSearch with correlationId
+  if (correlationId) {
+    console.log(`[EBAY][${correlationId}] IN cleanSearch="${cleanSearch}"`);
+  }
   
   // Check if service is enabled
   if (!ebay.enabled) {

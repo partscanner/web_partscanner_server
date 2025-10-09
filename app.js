@@ -156,6 +156,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const requestIdMiddleware = require('./src/middlewares/requestId.js');
 const { requestLogger } = require('./src/middlewares/requestLogger.js');
 const { config } = require('./src/config/env'); // usar allowlist centralizada
 
@@ -208,6 +209,7 @@ app.options('*', cors(corsOptions));
 // --------------------------
 app.use(helmet());
 app.use(express.json());
+app.use(requestIdMiddleware); // Attach unique request ID for tracing
 app.use(requestLogger); // minimal request logs with requestId
 app.use(morgan('dev'));
 

@@ -182,8 +182,13 @@ function createFallbackQuery(originalQuery) {
  * @param {number} [params.page=1] - Page number (1-5 limit)
  * @returns {Promise<{status: number, raw: Object, items: Array, telemetry: Object}>}
  */
-async function search({ cleanSearch, oemNumbers, country = 'US', page = 1 }) {
+async function search({ cleanSearch, oemNumbers, country = 'US', page = 1, correlationId }) {
   const startTime = Date.now();
+  
+  // Log incoming cleanSearch with correlationId
+  if (correlationId) {
+    console.log(`[MADE-IN-CHINA][${correlationId}] IN cleanSearch="${cleanSearch}"`);
+  }
   
   // Check if service is enabled
   if (!config.madeInChina.enabled) {

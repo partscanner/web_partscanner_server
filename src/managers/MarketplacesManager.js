@@ -273,6 +273,7 @@ async function aggregateMarketplaces(payload) {
     cleanSearch: dto.cleanSearch,
     country: String(country).toUpperCase(),
     page: Number(page) || 1,
+    correlationId, // For request tracing
     // Explicitly exclude any VIN-related fields
     oemNumbers: undefined, // Not used in aggregated search
     make: undefined, // Clean search already contains make/model
