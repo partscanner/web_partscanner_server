@@ -28,6 +28,6 @@ const GovVehicleSchema = z.object({
     .regex(/^[0-9]{7,8}$/, 'Car number must contain only digits (7-8 characters)'),
 });
 
-module.exports = {
+export {
   GovVehicleSchema,
 };

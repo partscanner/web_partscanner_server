@@ -163,7 +163,7 @@ function validateMarketplacesConfig(response) {
   }
 }
 
-module.exports = {
+export {
   MarketplacesSearchSchema,
   MarketplacesConfigSchema,
   ProviderSchema,

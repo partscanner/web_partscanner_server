@@ -30,7 +30,7 @@ logger.info(
   'parts-catalogs:config:scaffolded'
 );
 
-module.exports = {
+export {
   enabled,
   baseURL,
   timeoutMs,

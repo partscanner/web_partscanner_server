@@ -107,7 +107,7 @@ const OEMExtractionSchemaWithValidation = OEMExtractionSchema.refine(
  */
 const OEMHealthSchema = z.object({});
 
-module.exports = {
+export {
   OEMExtractionSchema,
   OEMExtractionSchemaWithValidation,
   OEMHealthSchema,

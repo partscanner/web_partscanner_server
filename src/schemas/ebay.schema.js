@@ -112,7 +112,7 @@ const EbayDetailsSchema = z.object({
 // const { MarketplaceSearchSchema } = require('./marketplace.schema');
 // const EbaySearchSchema = MarketplaceSearchSchema.extend({ /* eBay-specific fields */ });
 
-module.exports = {
+export {
   EbaySearchSchema,
   EbayDetailsSchema,
 };

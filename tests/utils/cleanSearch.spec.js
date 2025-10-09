@@ -341,10 +341,10 @@ describe('CleanSearch Utility', () => {
 
   describe('finalizeCleanSearch', () => {
     it('normalizes a complete cleanSearch string', () => {
-      const input = '  TOYOTA   CAMRY  2020  brake pads  2.5L  ';
+      const input = '  TOYOTA   CAMRY  2020  BRAKE PADS  2.5L  ';
       const result = finalizeCleanSearch(input);
 
-      expect(result).toBe('TOYOTA CAMRY 2020 brake pads 2.5L');
+      expect(result).toBe('TOYOTA CAMRY 2020 BRAKE PADS 2.5L');
       expect(result).not.toContain('  ');
     });
 

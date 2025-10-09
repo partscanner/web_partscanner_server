@@ -118,7 +118,7 @@ const AliExpressDetailsSchema = z.object({
     ),
 });
 
-module.exports = {
+export {
   AliExpressSearchSchema,
   AliExpressDetailsSchema,
 };

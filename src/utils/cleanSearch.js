@@ -259,28 +259,30 @@ function extractModel(text, maker) {
 /**
  * Build cleanSearch in canonical format per tools/BackendArchitecture.md
  * Primary function for creating marketplace search strings
- * Format: "Maker Model Year Submodel userQuery Engine"
+ * 
+ * Canonical Format: "Maker Model Year [Submodel?] userQuery Engine"
  * - Submodel is omitted if absent (not replaced with placeholder)
- * - userQueryEn must be in English
+ * - userQuery must be in English (translation handled by controller)
+ * - Casing: Maker, Model, Submodel, Engine uppercase; userQuery lowercase
  * - Normalization: trim, collapse multiple spaces
  * 
  * @param {Object} params - Search parameters
  * @param {string} params.maker - Vehicle manufacturer
  * @param {string} params.model - Vehicle model
- * @param {string} params.year - Vehicle year
+ * @param {string|number} params.year - Vehicle year
  * @param {string} [params.subModel] - Optional submodel/trim
+ * @param {string} params.userQuery - English user query (part term)
  * @param {string} params.engine - Engine code/name
- * @param {string} params.userQueryEn - English user query (part term)
  * @returns {string} Canonical cleanSearch string
  */
-function buildCleanSearch({ maker, model, year, subModel, engine, userQueryEn }) {
+function buildCleanSearch({ maker, model, year, subModel, userQuery, engine }) {
   // Normalize inputs: uppercase for vehicle attributes, lowercase for part term
   const makerNorm = (maker || '').toString().trim().toUpperCase();
   const modelNorm = (model || '').toString().trim().toUpperCase();
   const yearNorm = (year || '').toString().trim();
   const subModelNorm = (subModel || '').toString().trim().toUpperCase();
   const engineNorm = (engine || '').toString().trim().toUpperCase();
-  const userQueryNorm = (userQueryEn || '').toString().trim().toLowerCase();
+  const userQueryNorm = (userQuery || '').toString().trim().toLowerCase();
   
   // Build canonical format: Maker Model Year [Submodel?] userQuery Engine
   // Omit subModel token entirely if not provided (per architecture)
@@ -311,23 +313,37 @@ function buildCleanSearch({ maker, model, year, subModel, engine, userQueryEn })
  * @deprecated Use buildCleanSearch instead
  */
 function toCanonicalCleanSearch(parts, userQueryEn) {
-  // Delegate to new buildCleanSearch function
+  // Delegate to canonical buildCleanSearch function
   return buildCleanSearch({
     maker: parts.maker,
     model: parts.model,
     year: parts.year,
     subModel: parts.submodel,
+    userQuery: userQueryEn, // Note: userQuery parameter (not userQueryEn)
     engine: parts.engineName,
-    userQueryEn: userQueryEn
   });
+}
+
+/**
+ * Simple text normalization utility
+ * Uppercases, trims, and collapses multiple spaces
+ * @param {string} text - Text to normalize
+ * @returns {string} Normalized text
+ */
+function canonicalize(text) {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+  return text.trim().toUpperCase().replace(/\s+/g, ' ');
 }
 
 /**
  * Canonicalize search input to standard space-delimited format
  * @param {SearchInput} input - Input search parameters
  * @returns {CanonicalResult} Canonical search string and resolved parts
+ * @private
  */
-function canonicalize(input) {
+function canonicalizeSearchInput(input) {
   // Start with provided structured fields
   let maker = (input.maker || '').toString().trim().toUpperCase();
   let model = (input.model || '').toString().trim().toUpperCase();
@@ -380,15 +396,33 @@ function canonicalize(input) {
 }
 
 /**
- * Finalize cleanSearch format for marketplace services
+ * Finalize cleanSearch string normalization
+ * Simple string normalization for marketplace services
+ * Uppercases, trims, and collapses multiple spaces
+ * @param {string|Object} input - CleanSearch string or DTO object
+ * @returns {string|Object} Normalized cleanSearch string or updated DTO
+ */
+function finalizeCleanSearch(input) {
+  // If string, normalize and uppercase
+  if (typeof input === 'string') {
+    return input.trim().toUpperCase().replace(/\s+/g, ' ');
+  }
+  
+  // If object (DTO), process as before
+  return finalizeCleanSearchDTO(input);
+}
+
+/**
+ * Finalize cleanSearch format for marketplace services (DTO version)
  * Called by Manager before sending to services
  * @param {Object} dto - Data transfer object
  * @param {string} dto.cleanSearch - Input cleanSearch
  * @param {Object} dto.parts - Structured parts
  * @param {string} dto.translated - Translated query
  * @returns {Object} Finalized DTO with canonical cleanSearch
+ * @private
  */
-function finalizeCleanSearch(dto) {
+function finalizeCleanSearchDTO(dto) {
   // Ensure we have parts
   if (!dto.parts) {
     dto.parts = {};
@@ -429,9 +463,9 @@ function finalizeCleanSearch(dto) {
 }
 
 export {
-  buildCleanSearch, // Primary function per architecture
-  canonicalize,
-  finalizeCleanSearch,
+  buildCleanSearch,      // Primary function per architecture
+  canonicalize,          // Simple text normalization
+  finalizeCleanSearch,   // Legacy function for managers
   toCanonicalCleanSearch, // Legacy alias
   pickUserQueryEn,
   isAsciiOnly,

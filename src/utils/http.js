@@ -9,7 +9,7 @@
  * Used by: Services (AmazonService, EbayService, TemuService, GOV)
  */
 
-const { logger } = require('./logger');
+import { logger } from './logger.js';
 
 /**
  * Create HTTP client with default configuration
@@ -309,7 +309,7 @@ function withLogging(client, options = {}) {
   };
 }
 
-module.exports = {
+export {
   createHttpClient,
   withRetries,
   withLogging

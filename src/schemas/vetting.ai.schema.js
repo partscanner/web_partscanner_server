@@ -200,6 +200,6 @@ function selectVettingSchema(isBatch = false, itemCount = 1) {
   return isBatch ? VETTING_AI_SCHEMA_BATCH : VETTING_AI_SCHEMA_SINGLE;
 }
 
-module.exports = {
+export {
   VETTING_AI_SCHEMA,
 };

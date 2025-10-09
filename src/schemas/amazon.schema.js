@@ -114,7 +114,7 @@ const AmazonDetailsSchema = z.object({
     ),
 });
 
-module.exports = {
+export {
   AmazonSearchSchema,
   AmazonDetailsSchema,
 };

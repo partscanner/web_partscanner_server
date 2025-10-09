@@ -109,7 +109,7 @@ const TemuDetailsSchema = z.object({
 // const { MarketplaceSearchSchema } = require('./marketplace.schema');
 // const TemuSearchSchema = MarketplaceSearchSchema.extend({ /* Temu-specific fields */ });
 
-module.exports = {
+export {
   TemuSearchSchema,
   TemuDetailsSchema,
 };

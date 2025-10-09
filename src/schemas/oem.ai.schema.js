@@ -124,6 +124,6 @@ function applyOemGuardrails(validatedData, originalPayload) {
   };
 }
 
-module.exports = {
+export {
   OEM_AI_SCHEMA,
 };

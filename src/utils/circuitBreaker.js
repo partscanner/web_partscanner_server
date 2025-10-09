@@ -168,7 +168,7 @@ function getGlobalStats() {
   return {};
 }
 
-module.exports = {
+export {
   createCircuitBreaker,
   withCircuitBreaker,
   getCircuitBreaker,

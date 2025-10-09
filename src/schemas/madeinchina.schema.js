@@ -114,7 +114,7 @@ const MadeInChinaDetailsSchema = z.object({
     ),
 });
 
-module.exports = {
+export {
   MadeInChinaSearchSchema,
   MadeInChinaDetailsSchema,
 };
