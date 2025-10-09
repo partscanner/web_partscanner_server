@@ -152,20 +152,21 @@
  * @module app
  */
 
-const express = require('express');
-const cors = require('cors');
-const helmet = require('helmet');
-const morgan = require('morgan');
-const requestIdMiddleware = require('./src/middlewares/requestId.js');
-const { requestLogger } = require('./src/middlewares/requestLogger.js');
-const { config } = require('./src/config/env'); // usar allowlist centralizada
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import requestIdMiddleware from './src/middlewares/requestId.js';
+import { requestLogger } from './src/middlewares/requestLogger.js';
+import { config } from './src/config/env.js';
+import { errorHandler, notFoundHandler } from './src/middlewares/errorHandler.js';
 
 // Import route handlers
-const marketplacesRouter = require('./src/routes/marketplaces.routes.js');
-const govRouter = require('./src/routes/gov.routes.js');
-const debugRouter = require('./src/routes/debug.routes.js');
+import marketplacesRouter from './src/routes/marketplaces.routes.js';
+import govRouter from './src/routes/gov.routes.js';
+import debugRouter from './src/routes/debug.routes.js';
 // const carImageRoutes = require('./src/routes/carImage.js'); // Disabled for now
-const oemRoutes = require('./src/routes/oem.routes.js');
+import oemRoutes from './src/routes/oem.routes.js';
 
 const app = express();
 
@@ -295,8 +296,7 @@ app.use(['/api/amazon', '/api/ebay', '/api/temu', '/api/aliexpress', '/api/madei
 });
 
 // Error handling middleware
-const { errorHandler, notFoundHandler } = require('./src/middlewares/errorHandler.js');
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-module.exports = app;
+export default app;

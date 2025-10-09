@@ -1,20 +1,20 @@
 /**
  * Validation middleware using Zod schemas
- * 
+ *
  * Responsibilities:
  * - Validate HTTP inputs (query params, body, params) at route level
  * - Transform and normalize inputs (trim, defaults, type coercion)
  * - Return structured validation errors
  * - Services assume inputs are valid after this middleware
- * 
+ *
  * Layer: Middlewares (validation at the edges)
  * Used by: Routes
- * 
+ *
  * @module middlewares/validation
  */
 
-const { AppError } = require('../errors/AppError');
-const { logger } = require('../utils/logger');
+import { AppError } from '../errors/AppError.js';
+import { logger } from '../utils/logger.js';
 
 /**
  * Create validation middleware for Zod schema
@@ -27,33 +27,39 @@ function validate(schema, source = 'query') {
     try {
       const data = req[source];
       const result = schema.safeParse(data);
-      
+
       if (!result.success) {
         const errors = result.error.errors.map(err => ({
           field: err.path.join('.'),
           message: err.message,
-          received: err.received
+          received: err.received,
         }));
-        
-        logger.warn({
-          reqId: req.id,
-          validationErrors: errors,
-          source,
-          data: Object.keys(data || {})
-        }, 'validation:failed');
-        
+
+        logger.warn(
+          {
+            reqId: req.id,
+            validationErrors: errors,
+            source,
+            data: Object.keys(data || {}),
+          },
+          'validation:failed'
+        );
+
         throw new AppError('VALIDATION_ERROR', 400, 'Invalid request parameters', { errors });
       }
-      
+
       // Replace request data with parsed/transformed data
       req[source] = result.data;
-      
-      logger.debug({
-        reqId: req.id,
-        source,
-        keys: Object.keys(result.data)
-      }, 'validation:success');
-      
+
+      logger.debug(
+        {
+          reqId: req.id,
+          source,
+          keys: Object.keys(result.data),
+        },
+        'validation:success'
+      );
+
       next();
     } catch (error) {
       if (error instanceof AppError) {
@@ -93,9 +99,4 @@ function validateParams(schema) {
   return validate(schema, 'params');
 }
 
-module.exports = {
-  validate,
-  validateQuery,
-  validateBody,
-  validateParams
-};
+export { validate, validateQuery, validateBody, validateParams };

@@ -25,15 +25,18 @@ const { temu, config, maskKey } = require('../config/env');
 
 // One-time configuration logging on service initialization
 if (config.features.marketDebug) {
-  logger.info({
-    provider: 'temu',
-    enabled: temu.enabled,
-    host: temu.host,
-    baseUrl: temu.baseUrl,
-    apiKeyLast4: maskKey(temu.apiKey),
-    timeoutMs: temu.timeoutMs,
-    retries: temu.retries
-  }, '[TEMU] Service initialized with configuration');
+  logger.info(
+    {
+      provider: 'temu',
+      enabled: temu.enabled,
+      host: temu.host,
+      baseUrl: temu.baseUrl,
+      apiKeyLast4: maskKey(temu.apiKey),
+      timeoutMs: temu.timeoutMs,
+      retries: temu.retries,
+    },
+    '[TEMU] Service initialized with configuration'
+  );
 }
 
 // Create HTTP client with circuit breaker
@@ -43,9 +46,9 @@ const baseClient = createHttpClient({
   headers: {
     'x-rapidapi-key': temu.apiKey,
     'x-rapidapi-host': temu.host,
-    'Accept': 'application/json',
-    'Accept-Language': 'en-US,en;q=0.9'
-  }
+    Accept: 'application/json',
+    'Accept-Language': 'en-US,en;q=0.9',
+  },
 });
 
 const httpClient = withCircuitBreaker(
@@ -53,11 +56,11 @@ const httpClient = withCircuitBreaker(
     withRetries(baseClient, {
       retries: temu.retries,
       baseDelayMs: 200, // Standard base delay
-      factor: 2
+      factor: 2,
     }),
     {
       logHeaders: false,
-      redactHeaders: ['x-rapidapi-key', 'authorization']
+      redactHeaders: ['x-rapidapi-key', 'authorization'],
     }
   ),
   temu.host // Circuit breaker keyed by hostname
@@ -83,7 +86,7 @@ async function search({ cleanSearch, oemNumbers, country, page }) {
   if (!temuConfig.enabled) {
     throw new AppError('SERVICE_UNAVAILABLE', 503, 'Temu marketplace is currently disabled', {
       service: 'temu',
-      reason: 'disabled_by_config'
+      reason: 'disabled_by_config',
     });
   }
 
@@ -92,158 +95,186 @@ async function search({ cleanSearch, oemNumbers, country, page }) {
     const queryParams = new URLSearchParams({
       query: cleanSearch,
       country: country || 'US',
-      page: page || 1
+      page: page || 1,
     });
 
     const url = `/search?${queryParams.toString()}`;
-    
+
     // Debug logging for Temu API diagnosis (MARKET_DEBUG=true)
     if (config.features.marketDebug) {
       const normalizedQuery = cleanSearch.replace(/[^\x20-\x7E]/g, '?').trim(); // ASCII only, sanitized
-      logger.info({
-        service: 'temu',
-        debugMode: true,
-        env: {
-          hasApiKey: Boolean(temuConfig.apiKey),
-          keyMask: temuConfig.apiKey ? `***${temuConfig.apiKey.slice(-4)}` : 'MISSING',
-          baseURL: temuConfig.baseURL,
-          host: temuConfig.host
+      logger.info(
+        {
+          service: 'temu',
+          debugMode: true,
+          env: {
+            hasApiKey: Boolean(temuConfig.apiKey),
+            keyMask: temuConfig.apiKey ? `***${temuConfig.apiKey.slice(-4)}` : 'MISSING',
+            baseURL: temuConfig.baseURL,
+            host: temuConfig.host,
+          },
+          upstream: {
+            method: 'GET',
+            fullUrl: `${temuConfig.baseURL}${url}`,
+            path: url,
+            headers: {
+              'x-rapidapi-key': '***MASKED***',
+              'x-rapidapi-host': temuConfig.host,
+            },
+          },
+          params: {
+            query: normalizedQuery,
+            country: country || 'US',
+            page: page || 1,
+          },
+          queryNormalization: {
+            originalLength: cleanSearch.length,
+            normalizedLength: normalizedQuery.length,
+            hasNonAscii: cleanSearch !== normalizedQuery,
+          },
         },
-        upstream: {
-          method: 'GET',
-          fullUrl: `${temuConfig.baseURL}${url}`,
-          path: url,
-          headers: {
-            'x-rapidapi-key': '***MASKED***',
-            'x-rapidapi-host': temuConfig.host
-          }
-        },
-        params: {
-          query: normalizedQuery,
-          country: country || 'US',
-          page: page || 1
-        },
-        queryNormalization: {
-          originalLength: cleanSearch.length,
-          normalizedLength: normalizedQuery.length,
-          hasNonAscii: cleanSearch !== normalizedQuery
-        }
-      }, 'temu-service:debug:upstream-request');
+        'temu-service:debug:upstream-request'
+      );
     }
 
-    logger.debug({
-      service: 'temu',
-      cleanSearchLength: cleanSearch.length,
-      oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
-      country,
-      page
-    }, 'temu-service:search:start');
+    logger.debug(
+      {
+        service: 'temu',
+        cleanSearchLength: cleanSearch.length,
+        oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
+        country,
+        page,
+      },
+      'temu-service:search:start'
+    );
 
     // Debug logging before request (MARKET_DEBUG=true)
     if (config.features.marketDebug) {
       const fullUrl = `${temu.baseUrl}${url}`;
-      logger.info({
-        provider: 'temu',
-        method: 'GET',
-        fullUrl: fullUrl,
-        'x-rapidapi-host': temu.host,
-        apiKeyLast4: maskKey(temu.apiKey)
-      }, '[DEBUG] Outbound RapidAPI request');
+      logger.info(
+        {
+          provider: 'temu',
+          method: 'GET',
+          fullUrl: fullUrl,
+          'x-rapidapi-host': temu.host,
+          apiKeyLast4: maskKey(temu.apiKey),
+        },
+        '[DEBUG] Outbound RapidAPI request'
+      );
     }
 
     // Make HTTP request using shared HTTP client + circuit breaker
     const response = await httpClient.get(url);
-    
+
     // Parse response and extract items array with fallback field mapping
     const raw = response.data || response;
-    
+
     // Debug logging for error responses (MARKET_DEBUG=true)
     if (response.status >= 400 && config.features.marketDebug) {
       const responseKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
-      logger.error({
-        provider: 'temu',
-        status: response.status,
-        responseTopLevelKeys: responseKeys,
-        hint: response.status === 403 ? 
-          "403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch." :
-          "Check API status and request parameters"
-      }, '[DEBUG] RapidAPI error response');
+      logger.error(
+        {
+          provider: 'temu',
+          status: response.status,
+          responseTopLevelKeys: responseKeys,
+          hint:
+            response.status === 403
+              ? '403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch.'
+              : 'Check API status and request parameters',
+        },
+        '[DEBUG] RapidAPI error response'
+      );
     }
-    
+
     // Debug logging for response analysis (MARKET_DEBUG=true)
     if (config.features.marketDebug) {
       const responseKeys = raw && typeof raw === 'object' ? Object.keys(raw) : [];
-      logger.info({
-        service: 'temu',
-        debugMode: true,
-        response: {
-          status: response.status,
-          isArray: Array.isArray(raw),
-          topLevelKeys: responseKeys,
-          hasData: Boolean(raw && raw.data),
-          hasResults: Boolean(raw && raw.results),
-          hasItems: Boolean(raw && raw.items),
-          dataType: Array.isArray(raw?.data) ? `data[${raw.data.length}]` : 
-                   Array.isArray(raw?.results) ? `results[${raw.results.length}]` :
-                   Array.isArray(raw?.items) ? `items[${raw.items.length}]` : 'unknown'
-        }
-      }, 'temu-service:debug:response');
+      logger.info(
+        {
+          service: 'temu',
+          debugMode: true,
+          response: {
+            status: response.status,
+            isArray: Array.isArray(raw),
+            topLevelKeys: responseKeys,
+            hasData: Boolean(raw && raw.data),
+            hasResults: Boolean(raw && raw.results),
+            hasItems: Boolean(raw && raw.items),
+            dataType: Array.isArray(raw?.data)
+              ? `data[${raw.data.length}]`
+              : Array.isArray(raw?.results)
+                ? `results[${raw.results.length}]`
+                : Array.isArray(raw?.items)
+                  ? `items[${raw.items.length}]`
+                  : 'unknown',
+          },
+        },
+        'temu-service:debug:response'
+      );
     }
-    
+
     const items = extractItemsFromTemuResponse(raw);
-    
+
     // Debug logging for final results (MARKET_DEBUG=true)
     if (config.features.marketDebug) {
-      logger.info({
-        service: 'temu',
-        debugMode: true,
-        finalResults: {
-          itemCount: items.length,
-          firstTwoUrls: items.slice(0, 2).map(item => 
-            item.goods_url || item.link || item.url || 'no_url'
-          )
-        }
-      }, 'temu-service:debug:final-results');
+      logger.info(
+        {
+          service: 'temu',
+          debugMode: true,
+          finalResults: {
+            itemCount: items.length,
+            firstTwoUrls: items
+              .slice(0, 2)
+              .map(item => item.goods_url || item.link || item.url || 'no_url'),
+          },
+        },
+        'temu-service:debug:final-results'
+      );
     }
 
     const telemetry = createServiceTelemetry({ cleanSearch, oemNumbers, country, page }, startTime);
 
-    logger.info({
-      service: 'temu',
-      status: response.status,
-      itemsFound: items.length,
-      latencyMs: telemetry.latencyMs
-    }, 'temu-service:search:success');
+    logger.info(
+      {
+        service: 'temu',
+        status: response.status,
+        itemsFound: items.length,
+        latencyMs: telemetry.latencyMs,
+      },
+      'temu-service:search:success'
+    );
 
     return {
       status: response.status,
       raw: raw,
       items: items,
-      telemetry: telemetry
+      telemetry: telemetry,
     };
-
   } catch (error) {
     const latencyMs = Date.now() - startTime;
 
-    logger.error({
-      service: 'temu',
-      error: error.message,
-      code: error.code,
-      latencyMs
-    }, 'temu-service:search:error');
+    logger.error(
+      {
+        service: 'temu',
+        error: error.message,
+        code: error.code,
+        latencyMs,
+      },
+      'temu-service:search:error'
+    );
 
     // Map HTTP errors to AppError (timeout, 5xx, 4xx, circuit breaker)
     if (error.code === 'CIRCUIT_BREAKER_OPEN') {
       throw new AppError('SERVICE_UNAVAILABLE', 503, 'Temu API circuit breaker is open', {
         service: 'temu',
-        reason: 'circuit_breaker_open'
+        reason: 'circuit_breaker_open',
       });
     }
 
     if (error.message.includes('timeout')) {
       throw new AppError('UPSTREAM_ERROR', 503, 'Temu API request timeout', {
         service: 'temu',
-        reason: 'timeout'
+        reason: 'timeout',
       });
     }
 
@@ -251,7 +282,7 @@ async function search({ cleanSearch, oemNumbers, country, page }) {
       throw new AppError('UPSTREAM_ERROR', 500, 'Temu API server error', {
         service: 'temu',
         status: error.status,
-        reason: 'server_error'
+        reason: 'server_error',
       });
     }
 
@@ -259,7 +290,7 @@ async function search({ cleanSearch, oemNumbers, country, page }) {
       throw new AppError('UPSTREAM_ERROR', 429, 'Temu API rate limit exceeded', {
         service: 'temu',
         status: error.status,
-        reason: 'rate_limit'
+        reason: 'rate_limit',
       });
     }
 
@@ -267,7 +298,7 @@ async function search({ cleanSearch, oemNumbers, country, page }) {
       throw new AppError('BAD_REQUEST', 400, 'Temu API client error', {
         service: 'temu',
         status: error.status,
-        reason: 'client_error'
+        reason: 'client_error',
       });
     }
 
@@ -275,7 +306,7 @@ async function search({ cleanSearch, oemNumbers, country, page }) {
     throw new AppError('UPSTREAM_ERROR', 503, 'Temu API error', {
       service: 'temu',
       error: error.message,
-      reason: 'unknown_error'
+      reason: 'unknown_error',
     });
   }
 }
@@ -294,10 +325,15 @@ async function search({ cleanSearch, oemNumbers, country, page }) {
 async function details({ itemId, country }) {
   // TODO Phase 5: Implement Temu details - ONLY if frontend usage confirmed
   // Note: Mark as TODO until frontend usage audit complete
-  throw new AppError('NOT_IMPLEMENTED', 501, 'Temu details endpoint pending frontend usage confirmation', {
-    service: 'temu',
-    reason: 'pending_usage_confirmation'
-  });
+  throw new AppError(
+    'NOT_IMPLEMENTED',
+    501,
+    'Temu details endpoint pending frontend usage confirmation',
+    {
+      service: 'temu',
+      reason: 'pending_usage_confirmation',
+    }
+  );
 }
 
 /**
@@ -321,17 +357,20 @@ async function health() {
       details: {
         service: 'temu',
         baseURL: temuConfig.baseURL,
-        enabled: temuConfig.enabled
-      }
+        enabled: temuConfig.enabled,
+      },
     };
   } catch (error) {
     const latencyMs = Date.now() - startTime;
 
-    logger.warn({
-      service: 'temu',
-      error: error.message,
-      latencyMs
-    }, 'temu-service:health:degraded');
+    logger.warn(
+      {
+        service: 'temu',
+        error: error.message,
+        latencyMs,
+      },
+      'temu-service:health:degraded'
+    );
 
     return {
       status: error.status >= 500 ? 'unhealthy' : 'degraded',
@@ -339,8 +378,8 @@ async function health() {
       details: {
         service: 'temu',
         error: error.message,
-        enabled: temuConfig.enabled
-      }
+        enabled: temuConfig.enabled,
+      },
     };
   }
 }
@@ -365,10 +404,13 @@ function extractItemsFromTemuResponse(data) {
   } else if (Array.isArray(data)) {
     items = data;
   } else {
-    logger.warn({ 
-      service: 'temu',
-      dataKeys: Object.keys(data || {})
-    }, 'temu-service:response:unexpected_format');
+    logger.warn(
+      {
+        service: 'temu',
+        dataKeys: Object.keys(data || {}),
+      },
+      'temu-service:response:unexpected_format'
+    );
     return [];
   }
 
@@ -388,12 +430,12 @@ function createServiceTelemetry(params, startTime) {
     country: params.country,
     page: params.page,
     latencyMs: Date.now() - startTime,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
 }
 
 module.exports = {
   search,
   details,
-  health
+  health,
 };

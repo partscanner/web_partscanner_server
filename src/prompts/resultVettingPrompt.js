@@ -30,7 +30,7 @@
  */
 function buildSystem(context = {}) {
   const { promptVersion = 'v1.0' } = context;
-  
+
   return `# Role: Expert Automotive Parts Compatibility Validator
 
 You are an expert automotive parts compatibility specialist. Your task is to evaluate marketplace items against specific vehicle requirements and determine compatibility with high precision.
@@ -97,10 +97,11 @@ Return ONLY valid JSON. Be conservative and evidence-based.`;
  */
 function buildUser(payload) {
   const { vehicle, searchClean, oemNumbers = [], item, hasVin = false } = payload;
-  
+
   const vinNote = hasVin ? ' (VIN available for verification)' : '';
-  const oemContext = oemNumbers.length > 0 ? `\n- Target OEM Numbers: ${oemNumbers.join(', ')}` : '';
-  
+  const oemContext =
+    oemNumbers.length > 0 ? `\n- Target OEM Numbers: ${oemNumbers.join(', ')}` : '';
+
   return `## Vehicle Context
 - Make: ${vehicle.make || 'Not specified'}
 - Model: ${vehicle.model || 'Not specified'}
@@ -122,23 +123,23 @@ Evaluate this item's compatibility with the specified vehicle and search context
  *
  * @param {Object} payload - Batch vetting payload
  * @param {Object} payload.vehicle - Vehicle context
- * @param {string} payload.searchClean - Original search phrase  
+ * @param {string} payload.searchClean - Original search phrase
  * @param {Object[]} payload.items - Array of marketplace items to assess
  * @param {number} [payload.maxItems] - Maximum items per batch (token budget)
  * @returns {string} User prompt with numbered items for batch assessment
- * 
+ *
  * TODO: Build batch processing prompt with token budget management
  */
 function buildBatchUser(payload) {
   const { vehicle, searchClean, items, maxItems = 5 } = payload;
-  
+
   // TODO: Implement batch user prompt:
   // 1. Numbered item list with consistent formatting
   // 2. Token budget management (truncate or split if needed)
   // 3. Batch output format instructions (JSON array)
   // 4. Consistency requirements across items
   // 5. Vehicle and search context for all items
-  
+
   return `TODO: Implement Stage 2 batch prompt for ${items.length} items (max ${maxItems}) vs vehicle=${JSON.stringify(vehicle)}`;
 }
 
@@ -151,19 +152,19 @@ function buildBatchUser(payload) {
  * @param {string[]} payload.targetOems - Specific OEM numbers to verify
  * @param {Object[]} payload.candidateItems - Items that may contain target OEMs
  * @returns {string} Evidence-focused prompt for OEM verification
- * 
+ *
  * TODO: Build evidence-based verification prompt for exact OEM matching
  */
 function buildEvidencePrompt(payload) {
   const { vehicle, targetOems, candidateItems } = payload;
-  
+
   // TODO: Implement evidence-focused prompt:
   // 1. Specific OEM numbers to find and verify
   // 2. Evidence requirements: explicit mention in title/description
   // 3. Vehicle compatibility double-check
   // 4. High-confidence threshold (≥0.90) for exact matches
   // 5. Strict no-invention policy for matchedOEM field
-  
+
   return `TODO: Implement evidence prompt for OEMs [${targetOems.join(', ')}] in ${candidateItems.length} candidates`;
 }
 
@@ -171,5 +172,5 @@ module.exports = {
   buildSystem,
   buildUser,
   buildBatchUser,
-  buildEvidencePrompt
+  buildEvidencePrompt,
 };

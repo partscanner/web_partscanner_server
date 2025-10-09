@@ -30,7 +30,7 @@
 //  */
 // function buildSystem(context = {}) {
 //   const { useWebSearch = true, promptVersion = 'v1.0' } = context;
-  
+
 //   return `# Role: Expert OEM Parts Resolver for automotive parts
 
 // You are an expert automotive parts specialist. Your task is to analyze vehicle information and user queries to identify the single best OEM (Original Equipment Manufacturer) part number and create a clean search phrase for marketplace lookup.
@@ -54,7 +54,7 @@
 //    - Leave empty string if no Hebrew detected
 
 // 4. **Clean Search Generation**:
-//    - Always include vehicle Make, Model, Year in search phrase  
+//    - Always include vehicle Make, Model, Year in search phrase
 //    - Format: "<Make> <Model> <Year> <component> OEM <partNumber?>"
 //    - Use 3-7 ASCII tokens, no quotes or special symbols
 //    - If no component clear, use "OEM genuine"
@@ -78,7 +78,7 @@
 //  * @param {Object} payload - User prompt payload
 //  * @param {Object} payload.vehicle - Vehicle context
 //  * @param {string} payload.vehicle.make - Vehicle make
-//  * @param {string} payload.vehicle.model - Vehicle model  
+//  * @param {string} payload.vehicle.model - Vehicle model
 //  * @param {string|number} payload.vehicle.year - Vehicle year
 //  * @param {string} [payload.vehicle.engine] - Engine specification
 //  * @param {boolean} [payload.hasVin] - VIN availability flag (for context, no raw VIN)
@@ -88,10 +88,10 @@
 //  */
 // function buildUser(payload) {
 //   const { vehicle, userQuery, hasVin = false, hasHebrew = false } = payload;
-  
+
 //   const vinContext = hasVin ? ' (VIN available for verification)' : '';
 //   const hebrewNote = hasHebrew ? ' (Hebrew text detected - provide translation)' : '';
-  
+
 //   return `## Vehicle Information
 // - Make: ${vehicle.make || 'Not specified'}
 // - Model: ${vehicle.model || 'Not specified'}
@@ -115,7 +115,7 @@
 //  * @returns {Object} Enhanced prompt components for retry
 //  * @returns {string} returns.system - Enhanced system prompt
 //  * @returns {string} returns.user - Enhanced user prompt with VIN focus
-//  * 
+//  *
 //  * TODO: Build VIN-enhanced retry prompts for low-confidence scenarios
 //  */
 // function buildVinEnhancedRetry(originalPayload, previousResult) {
@@ -124,7 +124,7 @@
 //   // 2. Request additional web searches focused on VIN compatibility
 //   // 3. Lower confidence threshold for VIN-corroborated results
 //   // 4. Maintain privacy by never requesting VIN echo in response
-  
+
 //   return {
 //     system: `TODO: Enhanced system prompt for VIN retry, previous confidence: ${previousResult.confidence}`,
 //     user: `TODO: Enhanced user prompt with VIN focus`
@@ -201,13 +201,17 @@ You are an expert automotive parts specialist. Your task is to analyze vehicle i
    - 0.30-0.50: Loose inference only
    - 0.00: No reasonable candidate found
 
-6. **Parts-Catalogs Integration**:${partsCatalogsResult?.oemPart ? `
+6. **Parts-Catalogs Integration**:${
+    partsCatalogsResult?.oemPart
+      ? `
    - **OEM Candidate Found**: "${partsCatalogsResult.oemPart}" (source: parts-catalogs.com, confidence: ${partsCatalogsResult.confidence})
    - Consider this candidate but verify compatibility with the user query
    - If this OEM matches the user's request, increase confidence to ≥0.90
-   - If uncertain about match, use lower confidence score` : `
+   - If uncertain about match, use lower confidence score`
+      : `
    - Parts-Catalogs integration is scaffolded but currently disabled
-   - Rely on your knowledge and web search capabilities for OEM identification`}
+   - Rely on your knowledge and web search capabilities for OEM identification`
+  }
 
 ${useWebSearch ? '7. **Web Search**: Use web_search tool for EPC/TSB/manufacturer verification when confidence < 0.90' : ''}
 
@@ -254,7 +258,7 @@ User Query: "מצתים" (Hebrew text detected - spark plugs)
  * @param {Object} payload - User prompt payload
  * @param {Object} payload.vehicle - Vehicle context
  * @param {string} payload.vehicle.make - Vehicle make
- * @param {string} payload.vehicle.model - Vehicle model  
+ * @param {string} payload.vehicle.model - Vehicle model
  * @param {string|number} payload.vehicle.year - Vehicle year
  * @param {string} [payload.vehicle.engine] - Engine specification
  * @param {boolean} [payload.hasVin] - VIN availability flag (for context, no raw VIN)
@@ -284,7 +288,6 @@ Analyze the vehicle, VIN, and user query to extract the best OEM part number and
 Do not output the VIN in the JSON response.`;
 }
 
-
 /**
  * Build enhanced prompt for VIN-based retry attempts
  * Used when initial OEM resolution confidence is below threshold
@@ -307,12 +310,12 @@ If confidence improves due to VIN corroboration, return updated JSON.`,
     user: `## VIN Retry Context
 Re-analyze the previous user query with focus on VIN compatibility.
 Original Payload: ${JSON.stringify(originalPayload)}
-Do not output VIN in response.`
+Do not output VIN in response.`,
   };
 }
 
 module.exports = {
   buildSystem,
   buildUser,
-  buildVinEnhancedRetry
+  buildVinEnhancedRetry,
 };

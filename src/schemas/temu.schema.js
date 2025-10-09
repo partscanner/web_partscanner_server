@@ -32,7 +32,8 @@ const TemuSearchSchema = z.object({
 
   oemNumbers: z
     .array(
-      z.string()
+      z
+        .string()
         .regex(
           /^[A-Za-z0-9\s\-]{5,20}$/,
           'OEM number must be 5-20 alphanumeric characters with optional spaces/dashes'
@@ -46,8 +47,7 @@ const TemuSearchSchema = z.object({
     .default('US')
     .transform(val => val.toUpperCase()),
 
-  page: z
-    .coerce
+  page: z.coerce
     .number()
     .int('Page must be an integer')
     .min(1, 'Page must be at least 1')
@@ -55,11 +55,35 @@ const TemuSearchSchema = z.object({
     .default(1),
 
   // Optional vehicle context for OpenAI vetting enhancement
-  make: z.string().trim().min(1).max(50).optional().transform(val => val?.length ? val : undefined),
-  model: z.string().trim().min(1).max(50).optional().transform(val => val?.length ? val : undefined),
-  year: z.coerce.number().int().min(1990).max(new Date().getFullYear() + 2).optional().transform(val => val || undefined),
-  engine: z.string().trim().min(1).max(100).optional().transform(val => val?.length ? val : undefined)
-  
+  make: z
+    .string()
+    .trim()
+    .min(1)
+    .max(50)
+    .optional()
+    .transform(val => (val?.length ? val : undefined)),
+  model: z
+    .string()
+    .trim()
+    .min(1)
+    .max(50)
+    .optional()
+    .transform(val => (val?.length ? val : undefined)),
+  year: z.coerce
+    .number()
+    .int()
+    .min(1990)
+    .max(new Date().getFullYear() + 2)
+    .optional()
+    .transform(val => val || undefined),
+  engine: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .transform(val => (val?.length ? val : undefined)),
+
   // VIN is NOT accepted by marketplace endpoints for privacy protection
   // vin field removed - marketplace endpoints should never receive VIN data
 });
@@ -71,16 +95,13 @@ const TemuSearchSchema = z.object({
  * Constraints: itemId minLength 5, country enum
  */
 const TemuDetailsSchema = z.object({
-  itemId: z
-    .string()
-    .trim()
-    .min(5, 'Temu item ID must be at least 5 characters'),
+  itemId: z.string().trim().min(5, 'Temu item ID must be at least 5 characters'),
 
   country: z
     .string()
     .trim()
     .default('US')
-    .transform(val => val.toUpperCase())
+    .transform(val => val.toUpperCase()),
 });
 
 // TODO Phase 5: Consider shared marketplace schema
@@ -90,5 +111,5 @@ const TemuDetailsSchema = z.object({
 
 module.exports = {
   TemuSearchSchema,
-  TemuDetailsSchema
+  TemuDetailsSchema,
 };

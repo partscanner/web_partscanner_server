@@ -4,18 +4,18 @@
 
 /**
  * Clean Search Prompt Builder - Generate prompts for OpenAI clean search queries
- * 
+ *
  * Responsibilities:
  * - Build system and user prompts for clean search generation
  * - Create structured prompts for vehicle + user query translation
  * - Handle Hebrew to English translation within prompts
  * - Generate format-constrained outputs (ASCII/English only)
  * - NO VIN processing or OEM extraction (privacy-first design)
- * 
+ *
  * Architecture: Prompts (pure helpers)
  * Dependencies: None (no IO, no state, no environment reads)
  * Used by: OpenAIManager (cleanSearch strategy)
- * 
+ *
  * @module prompts/cleanSearchPrompt
  */
 
@@ -25,7 +25,7 @@
  */
 function buildSystemPrompt() {
   console.log('buildSystemPrompt');
-  
+
   return `You are a CleanSearch builder for car parts marketplaces.
 
 CRITICAL:
@@ -62,7 +62,8 @@ Input: { "maker": "TOYOTA", "model": "CAMRY", "year": 2015, "userQuery": "בלמ
 Output: { "cleanSearch": "TOYOTA CAMRY 2015 brakes", "translated": "brakes", "confidence": 0.95, "termsUsed": { "maker": "TOYOTA", "model": "CAMRY", "year": "2015", "part": "brakes", "engine": null, "subModel": null } }
 
 Input: { "maker": "BMW", "model": "X5", "year": 2020, "engine": "N55", "userQuery": "פילטר שמן" }
-Output: { "cleanSearch": "BMW X5 2020 oil filter N55", "translated": "oil filter", "confidence": 0.9, "termsUsed": { "maker": "BMW", "model": "X5", "year": "2020", "part": "oil filter", "engine": "N55", "subModel": null } }`;}
+Output: { "cleanSearch": "BMW X5 2020 oil filter N55", "translated": "oil filter", "confidence": 0.9, "termsUsed": { "maker": "BMW", "model": "X5", "year": "2020", "part": "oil filter", "engine": "N55", "subModel": null } }`;
+}
 
 /**
  * Build user prompt for clean search generation
@@ -77,23 +78,23 @@ Output: { "cleanSearch": "BMW X5 2020 oil filter N55", "translated": "oil filter
  */
 function buildUserPrompt(params) {
   const { maker, model, year, subModel, engine, userQuery } = params;
-  
+
   let prompt = `Generate clean search for:\n`;
   prompt += `Maker: ${maker}\n`;
   prompt += `Model: ${model}\n`;
   prompt += `Year: ${year}\n`;
-  
+
   if (subModel) {
     prompt += `SubModel: ${subModel}\n`;
   }
-  
+
   if (engine) {
     prompt += `Engine: ${engine}\n`;
   }
-  
+
   prompt += `User Query: ${userQuery}\n\n`;
   prompt += `Translate the user query to English and build the clean search string.`;
-  
+
   return prompt;
 }
 
@@ -107,12 +108,12 @@ function buildPromptPayload(params) {
     systemPrompt: buildSystemPrompt(),
     userPrompt: buildUserPrompt(params),
     temperature: 0.1,
-    maxTokens: 500
+    maxTokens: 500,
   };
 }
 
 module.exports = {
   buildSystemPrompt,
   buildUserPrompt,
-  buildPromptPayload
+  buildPromptPayload,
 };

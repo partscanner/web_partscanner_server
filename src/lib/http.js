@@ -7,6 +7,6 @@ export async function httpGet(url, headers = {}) {
     ok: res.ok,
     status: res.status,
     headers: res.headers,
-    bodyText: text
+    bodyText: text,
   };
 }

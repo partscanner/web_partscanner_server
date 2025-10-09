@@ -430,8 +430,8 @@ function finalizeCleanSearch(dto) {
   return dto;
 }
 
-module.exports = {
-  buildCleanSearch,      // Primary function per architecture
+export {
+  buildCleanSearch, // Primary function per architecture
   canonicalize,
   finalizeCleanSearch,
   toCanonicalCleanSearch, // Legacy alias
@@ -440,5 +440,5 @@ module.exports = {
   extractYear,
   extractEngine,
   extractMaker,
-  extractModel
+  extractModel,
 };

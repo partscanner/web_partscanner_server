@@ -25,13 +25,13 @@
 /**
  * OpenAI JSON Schema for Stage 1 OEM Resolution
  * Used as response_format parameter in OpenAI API calls
- * 
+ *
  * Output Contract:
  * - partNumber: OEM part number (string) or null if none found
  * - cleanSearch: Clean marketplace search phrase (3-120 chars, includes make/model/year)
  * - translated: Hebrew + English translation or empty string
  * - confidence: Numeric confidence score (0.00-1.00, 2 decimal precision)
- * 
+ *
  * Validation Rules:
  * - partNumber: Alphanumeric with optional dashes/spaces, ≥5 chars when present
  * - cleanSearch: ASCII tokens, no quotes/symbols, must include vehicle context
@@ -39,46 +39,46 @@
  * - confidence: Decimal range 0.00-1.00 with 2-digit precision
  */
 const OEM_AI_SCHEMA = {
-  name: "oem_resolution_result",
+  name: 'oem_resolution_result',
   schema: {
-    type: "object",
-    required: ["partNumber", "cleanSearch", "translated", "confidence"],
+    type: 'object',
+    required: ['partNumber', 'cleanSearch', 'translated', 'confidence'],
     additionalProperties: false,
     properties: {
       partNumber: {
-        type: ["string", "null"],
-        description: "OEM part number or null if none found"
+        type: ['string', 'null'],
+        description: 'OEM part number or null if none found',
       },
       cleanSearch: {
-        type: "string",
+        type: 'string',
         minLength: 3,
         maxLength: 120,
-        description: "Clean marketplace search phrase with vehicle context"
+        description: 'Clean marketplace search phrase with vehicle context',
       },
       translated: {
-        type: "string",
-        description: "Hebrew + English translation or empty string"
+        type: 'string',
+        description: 'Hebrew + English translation or empty string',
       },
       confidence: {
-        type: "number",
+        type: 'number',
         minimum: 0,
         maximum: 1,
-        description: "Confidence score for OEM resolution (0.00-1.00)"
-      }
-    }
-  }
+        description: 'Confidence score for OEM resolution (0.00-1.00)',
+      },
+    },
+  },
 };
 
 /**
  * Validate Stage 1 response against schema
  * Used for post-processing validation and guardrails
- * 
+ *
  * @param {Object} response - Raw OpenAI response to validate
  * @returns {Object} Validation result with success/errors
  * @returns {boolean} returns.valid - Whether response passes validation
  * @returns {string[]} returns.errors - Array of validation error messages
  * @returns {Object} returns.data - Cleaned/normalized response data
- * 
+ *
  * TODO: Implement schema validation with detailed error reporting
  */
 function validateOemResponse(response) {
@@ -88,25 +88,25 @@ function validateOemResponse(response) {
   // 3. Apply OEM part number pattern matching
   // 4. Verify confidence score range and precision
   // 5. Return structured validation result
-  
+
   return {
     valid: false,
     errors: ['Schema validation not implemented yet'],
-    data: null
+    data: null,
   };
 }
 
 /**
  * Apply post-processing guardrails to validated response
  * Ensures business rules beyond schema validation
- * 
+ *
  * @param {Object} validatedData - Schema-validated response data
  * @param {Object} originalPayload - Original request payload for context
  * @returns {Object} Guardrails result with enhanced data
  * @returns {boolean} returns.passed - Whether guardrails passed
  * @returns {Object} returns.data - Enhanced/corrected response data
  * @returns {string[]} returns.warnings - Non-fatal guardrail warnings
- * 
+ *
  * TODO: Implement business rule guardrails for Stage 1 responses
  */
 function applyOemGuardrails(validatedData, originalPayload) {
@@ -116,14 +116,14 @@ function applyOemGuardrails(validatedData, originalPayload) {
   // 3. Check confidence calibration against historical data
   // 4. Apply Hebrew translation validation if applicable
   // 5. Enhance cleanSearch with missing vehicle context if needed
-  
+
   return {
     passed: false,
     data: validatedData,
-    warnings: ['Guardrails not implemented yet']
+    warnings: ['Guardrails not implemented yet'],
   };
 }
 
 module.exports = {
-  OEM_AI_SCHEMA
+  OEM_AI_SCHEMA,
 };

@@ -1,33 +1,37 @@
 /**
  * eBay Service - Updated with configurable paths and primary/fallback pattern
  * IO-only operations to eBay RapidAPI. Uses shared utils/http and utils/circuitBreaker, handles API responses, maps errors to AppError.
- * 
+ *
  * Responsibilities:
  * - Perform HTTP requests to eBay RapidAPI with configurable paths/params
  * - Handle primary search with fallback on failure/empty results
  * - Map eBay response format to standardized item structure
  * - Provide proper error handling and telemetry
  * - Support both /ebay_search (primary) and /search_more (fallback) endpoints
- * 
+ *
  * Layer: Services (IO execution only)
  * Dependencies: utils/http, utils/circuitBreaker, config/env
  * Used by: Managers (MarketplacesManager)
- * 
+ *
  * @module services/EbayService
  */
 
-const { createHttpClient, withRetries, withLogging } = require('../utils/http');
-const { withCircuitBreaker } = require('../utils/circuitBreaker');
-const { AppError } = require('../errors/AppError');
-const { logger } = require('../utils/logger');
-const { ebay, config, maskKey } = require('../config/env');
+import { createHttpClient, withRetries, withLogging } from '../utils/http.js';
+import { withCircuitBreaker } from '../utils/circuitBreaker.js';
+import { AppError } from '../errors/AppError.js';
+import { logger } from '../utils/logger.js';
+import { config, maskKey } from '../config/env.js';
+
+const ebay = config.ebay;
 
 // ---- Soft rate limiter (min-gap + concurrency 1) ----
 let lastCallTs = 0;
 let inFlight = 0;
 const queue = [];
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function sleep(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
 
 async function runJob(fn) {
   // respect concurrency
@@ -64,20 +68,23 @@ async function drain() {
 
 // One-time configuration logging on service initialization
 if (config.features.marketDebug) {
-  logger.info({
-    provider: 'ebay',
-    enabled: ebay.enabled,
-    host: ebay.host,
-    baseUrl: ebay.baseUrl,
-    searchPath: ebay.searchPath,
-    searchQueryParam: ebay.searchQueryParam,
-    searchLimitParam: ebay.searchLimitParam,
-    apiKeyLast4: maskKey(ebay.apiKey),
-    timeoutMs: ebay.timeoutMs,
-    retries: ebay.retries,
-    rateGapMs: ebay.rateGapMs,
-    maxConcurrency: ebay.maxConcurrency
-  }, '[EBAY] Service initialized with configuration');
+  logger.info(
+    {
+      provider: 'ebay',
+      enabled: ebay.enabled,
+      host: ebay.host,
+      baseUrl: ebay.baseUrl,
+      searchPath: ebay.searchPath,
+      searchQueryParam: ebay.searchQueryParam,
+      searchLimitParam: ebay.searchLimitParam,
+      apiKeyLast4: maskKey(ebay.apiKey),
+      timeoutMs: ebay.timeoutMs,
+      retries: ebay.retries,
+      rateGapMs: ebay.rateGapMs,
+      maxConcurrency: ebay.maxConcurrency,
+    },
+    '[EBAY] Service initialized with configuration'
+  );
 }
 
 // Create HTTP client with circuit breaker
@@ -87,9 +94,9 @@ const baseClient = createHttpClient({
   headers: {
     'x-rapidapi-key': ebay.apiKey,
     'x-rapidapi-host': ebay.host,
-    'Accept': 'application/json',
-    'Accept-Language': 'en-US,en;q=0.9'
-  }
+    Accept: 'application/json',
+    'Accept-Language': 'en-US,en;q=0.9',
+  },
 });
 
 const httpClient = withCircuitBreaker(
@@ -97,11 +104,11 @@ const httpClient = withCircuitBreaker(
     withRetries(baseClient, {
       retries: 0, // No automatic retries for eBay to reduce burst pressure
       baseDelayMs: 200,
-      factor: 2
+      factor: 2,
     }),
     {
       logHeaders: false,
-      redactHeaders: ['x-rapidapi-key', 'authorization']
+      redactHeaders: ['x-rapidapi-key', 'authorization'],
     }
   ),
   ebay.host // Circuit breaker keyed by hostname
@@ -120,7 +127,7 @@ function createTelemetry(params, startTime) {
     country: params.country,
     page: params.page,
     latencyMs: Date.now() - startTime,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
 }
 
@@ -129,10 +136,8 @@ let ebayHealthState = {
   failures: 0,
   lastHealthCheck: 0,
   disabled: false,
-  disabledUntil: 0
+  disabledUntil: 0,
 };
-
-
 
 /**
  * Check eBay service health with canary query
@@ -145,29 +150,34 @@ async function checkEbayHealth() {
       country: 'US',
       page: 1,
       startTime: Date.now(),
-      limit: 5  // Force lightweight probe
+      limit: 5, // Force lightweight probe
     });
-    
+
     // Count results only from itemSummaries
-    const isHealthy = result.status >= 200 && result.status < 400 && 
-                      Array.isArray(result.raw?.itemSummaries) && 
-                      result.raw.itemSummaries.length > 0;
-    
+    const isHealthy =
+      result.status >= 200 &&
+      result.status < 400 &&
+      Array.isArray(result.raw?.itemSummaries) &&
+      result.raw.itemSummaries.length > 0;
+
     if (isHealthy) {
       ebayHealthState.failures = 0;
     } else {
       ebayHealthState.failures++;
     }
-    
+
     ebayHealthState.lastHealthCheck = Date.now();
     return isHealthy;
   } catch (error) {
     ebayHealthState.failures++;
     ebayHealthState.lastHealthCheck = Date.now();
-    logger.warn({
-      error: error.message,
-      failures: ebayHealthState.failures
-    }, 'ebay-service:health-check:failed');
+    logger.warn(
+      {
+        error: error.message,
+        failures: ebayHealthState.failures,
+      },
+      'ebay-service:health-check:failed'
+    );
     return false;
   }
 }
@@ -178,30 +188,36 @@ async function checkEbayHealth() {
  */
 function shouldDisableEbay() {
   const now = Date.now();
-  
+
   // Check if still in disabled period
   if (ebayHealthState.disabled && now < ebayHealthState.disabledUntil) {
     return true;
   }
-  
+
   // Reset disabled state if period expired
   if (ebayHealthState.disabled && now >= ebayHealthState.disabledUntil) {
     ebayHealthState.disabled = false;
     ebayHealthState.failures = 0;
-    logger.info('eBay service re-enabled after disabled period', 'ebay-service:circuit-breaker:re-enabled');
+    logger.info(
+      'eBay service re-enabled after disabled period',
+      'ebay-service:circuit-breaker:re-enabled'
+    );
   }
-  
+
   // Check if should disable due to failures
   if (ebayHealthState.failures >= 3) {
     ebayHealthState.disabled = true;
-    ebayHealthState.disabledUntil = now + (5 * 60 * 1000); // 5 minutes
-    logger.warn({
-      failures: ebayHealthState.failures,
-      disabledUntil: new Date(ebayHealthState.disabledUntil).toISOString()
-    }, 'eBay service disabled for 5m due to failed health checks');
+    ebayHealthState.disabledUntil = now + 5 * 60 * 1000; // 5 minutes
+    logger.warn(
+      {
+        failures: ebayHealthState.failures,
+        disabledUntil: new Date(ebayHealthState.disabledUntil).toISOString(),
+      },
+      'eBay service disabled for 5m due to failed health checks'
+    );
     return true;
   }
-  
+
   return false;
 }
 
@@ -216,33 +232,38 @@ function shouldDisableEbay() {
  */
 async function search({ cleanSearch, oemNumbers, country = 'US', page = 1, correlationId }) {
   const startTime = Date.now();
-  
+
   // Log incoming cleanSearch with correlationId
   if (correlationId) {
     console.log(`[EBAY][${correlationId}] IN cleanSearch="${cleanSearch}"`);
   }
-  
+
   // Check if service is enabled
   if (!ebay.enabled) {
-    throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay API is disabled', { 
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay API is disabled', {
       service: 'ebay',
-      reason: 'disabled_by_config_or_missing_api_key'
+      reason: 'disabled_by_config_or_missing_api_key',
     });
   }
 
   // Check circuit breaker / health state
   if (shouldDisableEbay()) {
-    throw new AppError('SERVICE_UNAVAILABLE', 503, 'eBay API temporarily disabled due to health check failures', {
-      service: 'ebay',
-      reason: 'circuit_breaker_open',
-      disabledUntil: new Date(ebayHealthState.disabledUntil).toISOString()
-    });
+    throw new AppError(
+      'SERVICE_UNAVAILABLE',
+      503,
+      'eBay API temporarily disabled due to health check failures',
+      {
+        service: 'ebay',
+        reason: 'circuit_breaker_open',
+        disabledUntil: new Date(ebayHealthState.disabledUntil).toISOString(),
+      }
+    );
   }
 
   try {
     // Simple normalization - just trim and collapse spaces
     const normalizedCleanSearch = cleanSearch.trim().replace(/\s+/g, ' ');
-    
+
     if (!normalizedCleanSearch) {
       throw new AppError('VALIDATION_ERROR', 400, 'cleanSearch cannot be empty');
     }
@@ -250,41 +271,52 @@ async function search({ cleanSearch, oemNumbers, country = 'US', page = 1, corre
     // Periodic health check removed to prevent 429 burst errors
     // Health checks now only run via explicit health endpoint calls
 
-    logger.debug({
-      service: 'ebay',
-      cleanSearchLength: normalizedCleanSearch.length,
-      oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
-      country,
-      page,
-      healthState: {
-        failures: ebayHealthState.failures,
-        disabled: ebayHealthState.disabled
-      }
-    }, 'ebay-service:search:start');
+    logger.debug(
+      {
+        service: 'ebay',
+        cleanSearchLength: normalizedCleanSearch.length,
+        oemCount: Array.isArray(oemNumbers) ? oemNumbers.length : 0,
+        country,
+        page,
+        healthState: {
+          failures: ebayHealthState.failures,
+          disabled: ebayHealthState.disabled,
+        },
+      },
+      'ebay-service:search:start'
+    );
 
     // Perform single eBay search
     const result = await performEbaySearch({
       cleanSearch: normalizedCleanSearch,
       country,
       page,
-      startTime
+      startTime,
     });
 
-    logger.info({
-      itemCount: result.items.length,
-      status: result.status
-    }, 'ebay-service:search:completed');
-    
-    return result;
+    logger.info(
+      {
+        itemCount: result.items.length,
+        status: result.status,
+      },
+      'ebay-service:search:completed'
+    );
 
+    return result;
   } catch (error) {
-    const telemetry = createTelemetry({ cleanSearch: cleanSearch, oemNumbers, country, page }, startTime);
-    
-    logger.error({
-      error: error.message,
-      code: error.code,
-      telemetry
-    }, 'ebay-service:search:error');
+    const telemetry = createTelemetry(
+      { cleanSearch: cleanSearch, oemNumbers, country, page },
+      startTime
+    );
+
+    logger.error(
+      {
+        error: error.message,
+        code: error.code,
+        telemetry,
+      },
+      'ebay-service:search:error'
+    );
 
     if (error instanceof AppError) {
       throw error;
@@ -293,7 +325,7 @@ async function search({ cleanSearch, oemNumbers, country = 'US', page = 1, corre
     throw new AppError('UPSTREAM_ERROR', 502, `eBay search failed: ${error.message}`, {
       service: 'ebay',
       cleanSearch: cleanSearch?.substring(0, 50),
-      telemetry
+      telemetry,
     });
   }
 }
@@ -304,7 +336,6 @@ async function search({ cleanSearch, oemNumbers, country = 'US', page = 1, corre
  * @param {number} [params.limit] - Optional limit override for lightweight requests
  * @returns {Promise<Object>} Search result
  */
-
 
 async function performEbaySearch(params) {
   const { cleanSearch, country, page, startTime, limit } = params;
@@ -321,14 +352,17 @@ async function performEbaySearch(params) {
     // Debug logging before request (MARKET_DEBUG=true)
     if (config.features.marketDebug) {
       const fullUrl = `${ebay.baseUrl}${url}`;
-      logger.info({
-        provider: 'ebay',
-        method: 'GET',
-        fullUrl: fullUrl,
-        'x-rapidapi-host': ebay.host,
-        apiKeyLast4: maskKey(ebay.apiKey),
-        params: { q: cleanSearch, limit: String(limit ?? 50), page: page.toString(), tld: 'com' }
-      }, '[DEBUG] Outbound eBay RapidAPI request');
+      logger.info(
+        {
+          provider: 'ebay',
+          method: 'GET',
+          fullUrl: fullUrl,
+          'x-rapidapi-host': ebay.host,
+          apiKeyLast4: maskKey(ebay.apiKey),
+          params: { q: cleanSearch, limit: String(limit ?? 50), page: page.toString(), tld: 'com' },
+        },
+        '[DEBUG] Outbound eBay RapidAPI request'
+      );
     }
 
     // Sequence logging
@@ -340,73 +374,89 @@ async function performEbaySearch(params) {
     const response = await httpClient.get(url, {
       responseType: 'text',
       headers: {
-        'Accept': 'application/json',
+        Accept: 'application/json',
         'Accept-Language': 'en-US,en;q=0.9',
         'Accept-Encoding': 'identity',
         'User-Agent': 'curl/8.4.0',
       },
-      transformResponse: [(d) => d],
-      transitional: { forcedJSONParsing: false }
+      transformResponse: [d => d],
+      transitional: { forcedJSONParsing: false },
     });
-    
+
     // Enhanced diagnostic logging for response headers
     if (config.features.marketDebug) {
-      logger.debug({
-        provider: 'ebay',
-        status: response.status,
-        headers: {
-          contentType: response.headers['content-type'],
-          contentEncoding: response.headers['content-encoding'],
-          contentLength: response.headers['content-length'],
-          ratelimitLimit: response.headers['x-ratelimit-requests-limit'] || response.headers['x-ratelimit-limit'],
-          ratelimitRemaining: response.headers['x-ratelimit-requests-remaining'] || response.headers['x-ratelimit-remaining'],
+      logger.debug(
+        {
+          provider: 'ebay',
+          status: response.status,
+          headers: {
+            contentType: response.headers['content-type'],
+            contentEncoding: response.headers['content-encoding'],
+            contentLength: response.headers['content-length'],
+            ratelimitLimit:
+              response.headers['x-ratelimit-requests-limit'] ||
+              response.headers['x-ratelimit-limit'],
+            ratelimitRemaining:
+              response.headers['x-ratelimit-requests-remaining'] ||
+              response.headers['x-ratelimit-remaining'],
+          },
+          bodyPreview:
+            typeof response.data === 'string'
+              ? response.data.substring(0, 400) + '...'
+              : 'non-string-body',
+          bodyLength: response.data?.length || 0,
         },
-        bodyPreview: typeof response.data === 'string' ? response.data.substring(0, 400) + '...' : 'non-string-body',
-        bodyLength: response.data?.length || 0
-      }, 'ebay-service:debug:response');
+        'ebay-service:debug:response'
+      );
     }
-    
+
     // Parse response defensively
     let raw;
     try {
       raw = JSON.parse(response.data || '{}');
     } catch (parseError) {
       if (config.features.marketDebug) {
-        logger.warn({
-          provider: 'ebay',
-          parseError: parseError.message,
-          bodyPreview: response.data ? response.data.substring(0, 800) + '...' : 'empty'
-        }, 'ebay-service:debug:json-parse-failed');
+        logger.warn(
+          {
+            provider: 'ebay',
+            parseError: parseError.message,
+            bodyPreview: response.data ? response.data.substring(0, 800) + '...' : 'empty',
+          },
+          'ebay-service:debug:json-parse-failed'
+        );
       }
       raw = {};
     }
-    
+
     // Debug logging for error responses (MARKET_DEBUG=true)
     if (response.status >= 400) {
       ebayHealthState.failures++; // Track failures for circuit breaker
-      
+
       if (config.features.marketDebug) {
-        let hint = "Check API status and request parameters";
+        let hint = 'Check API status and request parameters';
         if (response.status === 401) {
-          hint = "401: Invalid API key or eBay endpoints not included in subscription";
+          hint = '401: Invalid API key or eBay endpoints not included in subscription';
         } else if (response.status === 403) {
-          hint = "403: Wrong key, subscription issue, or host/header mismatch";
+          hint = '403: Wrong key, subscription issue, or host/header mismatch';
         } else if (response.status === 429) {
-          hint = "429: Rate limit exceeded - wait and retry";
+          hint = '429: Rate limit exceeded - wait and retry';
         }
-        
-        logger.error({
-          provider: 'ebay',
-          status: response.status,
-          hint: hint
-        }, '[DEBUG] eBay RapidAPI error response');
+
+        logger.error(
+          {
+            provider: 'ebay',
+            status: response.status,
+            hint: hint,
+          },
+          '[DEBUG] eBay RapidAPI error response'
+        );
       }
     } else {
       ebayHealthState.failures = 0; // Reset failures on success
     }
-  
+
     const items = extractItemsFromEbayResponse(raw);
-    
+
     // Simple console logging for visibility
     console.log(`[EBAY] URL: ${ebay.baseUrl}${url}`);
     console.log(`[EBAY] Status: ${response.status}, Items: ${items.length}`);
@@ -416,16 +466,15 @@ async function performEbaySearch(params) {
     }
 
     const telemetry = createTelemetry({ cleanSearch: cleanSearch, country, page }, startTime);
-    
+
     return {
       status: response.status,
       raw,
       items,
-      telemetry
+      telemetry,
     };
   });
 }
-
 
 /**
  * Extract items from eBay API response using itemSummaries only
@@ -436,12 +485,15 @@ function extractItemsFromEbayResponse(data) {
   if (!data || !data.itemSummaries || !Array.isArray(data.itemSummaries)) {
     if (config.features.marketDebug) {
       const topLevelKeys = data && typeof data === 'object' ? Object.keys(data) : [];
-      logger.warn({
-        availableKeys: topLevelKeys,
-        hasItemSummaries: Boolean(data?.itemSummaries),
-        itemSummariesIsArray: Array.isArray(data?.itemSummaries),
-        itemSummariesLength: data?.itemSummaries?.length || 0
-      }, 'ebay-service:extract:no-itemSummaries');
+      logger.warn(
+        {
+          availableKeys: topLevelKeys,
+          hasItemSummaries: Boolean(data?.itemSummaries),
+          itemSummariesIsArray: Array.isArray(data?.itemSummaries),
+          itemSummariesLength: data?.itemSummaries?.length || 0,
+        },
+        'ebay-service:extract:no-itemSummaries'
+      );
     }
     return [];
   }
@@ -450,11 +502,14 @@ function extractItemsFromEbayResponse(data) {
 
   // Debug logging for itemSummaries
   if (config.features.marketDebug) {
-    logger.debug({
-      extractionPath: 'itemSummaries',
-      itemSummariesIsArray: Array.isArray(itemSummaries),
-      itemSummariesLength: itemSummaries.length
-    }, 'ebay-service:extract:itemSummaries-found');
+    logger.debug(
+      {
+        extractionPath: 'itemSummaries',
+        itemSummariesIsArray: Array.isArray(itemSummaries),
+        itemSummariesLength: itemSummaries.length,
+      },
+      'ebay-service:extract:itemSummaries-found'
+    );
   }
 
   // Map items using exact field structure from requirements
@@ -463,35 +518,38 @@ function extractItemsFromEbayResponse(data) {
       const normalized = {
         title: item.title ?? 'No title',
         link: item.itemWebUrl || item.itemHref || null,
-        imageUrl: item.image?.imageUrl 
-                  || item.thumbnailImages?.[0]?.imageUrl
-                  || item.additionalImages?.[0]?.imageUrl
-                  || null,
+        imageUrl:
+          item.image?.imageUrl ||
+          item.thumbnailImages?.[0]?.imageUrl ||
+          item.additionalImages?.[0]?.imageUrl ||
+          null,
         price: item.price?.value ? String(item.price.value) : null,
         currency: item.price?.currency || null,
         itemId: item.itemId || item.legacyItemId || null,
         condition: item.condition || null,
         seller: item.seller?.username || null,
         source: 'ebay',
-        extractionPath: 'itemSummaries'
-        };
+        extractionPath: 'itemSummaries',
+      };
 
-        return normalized;
+      return normalized;
     })
     .filter(item => item.title && item.link); // Accept only if has both title and link
 
   if (config.features.marketDebug) {
-    logger.debug({
-      extractionPath: 'itemSummaries',
-      rawItemCount: itemSummaries.length,
-      normalizedItemCount: normalizedItems.length,
-      sampleItem: normalizedItems[0] || null
-    }, 'ebay-service:extract:success');
+    logger.debug(
+      {
+        extractionPath: 'itemSummaries',
+        rawItemCount: itemSummaries.length,
+        normalizedItemCount: normalizedItems.length,
+        sampleItem: normalizedItems[0] || null,
+      },
+      'ebay-service:extract:success'
+    );
   }
 
   return normalizedItems;
 }
-
 
 /**
  * Get eBay product details by item ID
@@ -503,10 +561,15 @@ function extractItemsFromEbayResponse(data) {
 async function details({ itemId, country }) {
   // TODO Phase 5: Implement eBay details - ONLY if frontend usage confirmed
   // Note: Mark as TODO until frontend usage audit complete
-  throw new AppError('NOT_IMPLEMENTED', 501, 'eBay details endpoint pending frontend usage confirmation', {
-    service: 'ebay',
-    reason: 'pending_usage_confirmation'
-  });
+  throw new AppError(
+    'NOT_IMPLEMENTED',
+    501,
+    'eBay details endpoint pending frontend usage confirmation',
+    {
+      service: 'ebay',
+      reason: 'pending_usage_confirmation',
+    }
+  );
 }
 
 /**
@@ -518,9 +581,7 @@ async function health() {
 
   try {
     // Use canary query to test actual search functionality (only if enabled)
-    const isHealthy = config.features.ebayHealthCheckEnabled ? 
-      await checkEbayHealth() : 
-      false; // Return false if health checks are disabled
+    const isHealthy = config.features.ebayHealthCheckEnabled ? await checkEbayHealth() : false; // Return false if health checks are disabled
     const latencyMs = Date.now() - startTime;
 
     return {
@@ -536,18 +597,22 @@ async function health() {
         circuitBreaker: {
           failures: ebayHealthState.failures,
           disabled: ebayHealthState.disabled,
-          disabledUntil: ebayHealthState.disabled ? new Date(ebayHealthState.disabledUntil).toISOString() : null
-        }
-      }
+          disabledUntil: ebayHealthState.disabled
+            ? new Date(ebayHealthState.disabledUntil).toISOString()
+            : null,
+        },
+      },
     };
-
   } catch (error) {
     const latencyMs = Date.now() - startTime;
-    
-    logger.error({
-      error: error.message,
-      latencyMs
-    }, 'ebay-service:health:error');
+
+    logger.error(
+      {
+        error: error.message,
+        latencyMs,
+      },
+      'ebay-service:health:error'
+    );
 
     return {
       status: 'unhealthy',
@@ -563,15 +628,13 @@ async function health() {
         circuitBreaker: {
           failures: ebayHealthState.failures,
           disabled: ebayHealthState.disabled,
-          disabledUntil: ebayHealthState.disabled ? new Date(ebayHealthState.disabledUntil).toISOString() : null
-        }
-      }
+          disabledUntil: ebayHealthState.disabled
+            ? new Date(ebayHealthState.disabledUntil).toISOString()
+            : null,
+        },
+      },
     };
   }
 }
 
-module.exports = {
-  search,
-  details,
-  health
-};
+export { search, details, health };

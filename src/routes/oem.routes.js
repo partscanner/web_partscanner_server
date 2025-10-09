@@ -4,7 +4,7 @@
 
 /**
  * OEM Routes - Vehicle parts identification and OEM resolution
- * 
+ *
  * Responsibilities:
  * - Define HTTP endpoints for OEM extraction
  * - Apply request validation (body schema)
@@ -26,16 +26,10 @@ const { OEMExtractionSchemaWithValidation } = require('../schemas/oem.schema');
 const router = Router();
 
 // POST /api/oem/extract - Primary OEM extraction endpoint
-router.post('/extract', 
-  validateBody(OEMExtractionSchemaWithValidation),
-  OEMController.extract
-);
+router.post('/extract', validateBody(OEMExtractionSchemaWithValidation), OEMController.extract);
 
 // POST /api/oem - Alias for backward compatibility
-router.post('/', 
-  validateBody(OEMExtractionSchemaWithValidation),
-  OEMController.extract  
-);
+router.post('/', validateBody(OEMExtractionSchemaWithValidation), OEMController.extract);
 
 // Health endpoint removed - use global /health instead
 

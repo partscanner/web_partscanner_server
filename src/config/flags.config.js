@@ -1,15 +1,15 @@
 /**
  * Feature flags configuration with environment validation
- * 
+ *
  * Responsibilities:
  * - Load and validate feature flag environment variables
  * - Provide typed getters for feature flags
  * - Export configuration object for controllers and services
  * - Handle default behavior based on NODE_ENV
- * 
+ *
  * Layer: Config (environment-driven behavior)
  * Used by: Controllers, Services, Managers
- * 
+ *
  * @module config/flags.config
  */
 
@@ -27,11 +27,11 @@ function loadFlagsConfig() {
     // Default: true in production, false in development
     get isOemRequired() {
       const oemRequired = process.env.OEM_REQUIRED;
-      
+
       if (oemRequired !== undefined) {
         return String(oemRequired).toLowerCase() === 'true';
       }
-      
+
       // Default behavior based on NODE_ENV
       return isProduction;
     },
@@ -41,24 +41,27 @@ function loadFlagsConfig() {
       return process.env.OPENAI_ENABLED !== 'false';
     },
 
-    // OpenAI Vetting Enabled Flag (existing behavior) 
+    // OpenAI Vetting Enabled Flag (existing behavior)
     get isOpenAiVettingEnabled() {
       return process.env.OPENAI_VETTING_ENABLED !== 'false';
     },
 
     // Environment info
     nodeEnv,
-    isProduction
+    isProduction,
   };
 
   // Log configuration on load
-  logger.info({
-    nodeEnv,
-    isProduction,
-    isOemRequired: config.isOemRequired,
-    isOpenAiEnabled: config.isOpenAiEnabled,
-    isOpenAiVettingEnabled: config.isOpenAiVettingEnabled
-  }, 'flags:config:loaded');
+  logger.info(
+    {
+      nodeEnv,
+      isProduction,
+      isOemRequired: config.isOemRequired,
+      isOpenAiEnabled: config.isOpenAiEnabled,
+      isOpenAiVettingEnabled: config.isOpenAiVettingEnabled,
+    },
+    'flags:config:loaded'
+  );
 
   return config;
 }

@@ -1,7 +1,11 @@
 {
   "name": "auto-backend",
   "version": "1.0.0",
+  "type": "module",
   "main": "src/server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
@@ -17,8 +21,8 @@
     "lint:fix": "eslint src/**/*.js --fix",
     "format": "prettier --write src/**/*.js",
     "format:check": "prettier --check src/**/*.js",
-    "guard:openai-scan": "node scripts/guard-openai-scan.js",
-    "guard:layers": "node scripts/guard-layers.js",
+    "guard:openai-scan": "node scripts/guard-openai-scan.cjs",
+    "guard:layers": "node scripts/guard-layers.cjs",
     "guard:all": "npm run guard:openai-scan && npm run guard:layers",
     "precommit": "npm run lint && npm run guard:all"
   },

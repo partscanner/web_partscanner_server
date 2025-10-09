@@ -1,26 +1,26 @@
 /**
  * Business logic for GOV IL vehicle lookups. Handles DTO mapping and response processing.
- * 
+ *
  * Responsibilities:
  * - Accept business domain input from Controllers
  * - Call GovClient for raw data retrieval
  * - Map GOV API response to standardized VehicleDTO
  * - Handle business logic (not found cases, data validation)
  * - NO raw HTTP calls, NO API credentials
- * 
+ *
  * Input: { carNumber }
  * Output: { vehicle: VehicleDTO | null, telemetry: Object }
- * 
+ *
  * Layer: Services (business logic & DTO mapping)
  * Dependencies: clients/gov, utils/logger
- * 
+ *
  * @module services/GovService
  */
 
-const GovClient = require('../clients/gov.client');
-const { AppError } = require('../errors/AppError');
-const { logger } = require('../utils/logger');
-const { normalizeMakeModel } = require('../utils/normalizeMakeModel');
+import { searchVehicle as GovClientSearchVehicle } from '../clients/gov.client.js';
+import { AppError } from '../errors/AppError.js';
+import { logger } from '../utils/logger.js';
+import { normalizeMakeModel } from '../utils/normalizeMakeModel.js';
 
 /**
  * Map GOV API record to standardized VehicleDTO
@@ -32,36 +32,42 @@ function mapToVehicleDTO(record, requestedCarNumber) {
   // Extract and normalize manufacturer/model using dedicated utility
   const { make, model } = normalizeMakeModel({
     tozeret_nm: record.tozeret_nm,
-    kinuy_mishari: record.kinuy_mishari
+    kinuy_mishari: record.kinuy_mishari,
   });
-  
+
   // Extract other fields
   const year = record.shnat_yitzur ? Number(record.shnat_yitzur) : null;
-  
+
   // Build VehicleDTO with corrected mapping
   const vehicleDTO = {
-    licenseNumber: requestedCarNumber ? String(requestedCarNumber) : (record.mispar_rechev ? String(record.mispar_rechev) : null),
+    licenseNumber: requestedCarNumber
+      ? String(requestedCarNumber)
+      : record.mispar_rechev
+        ? String(record.mispar_rechev)
+        : null,
     manufacturer: make,
     model: model,
-    year: (year && !isNaN(year)) ? year : null,
+    year: year && !isNaN(year) ? year : null,
     color: record.tzeva_rechev || null,
     vin: record.misgeret || null,
-    engine: record.degem_manoa || null
+    engine: record.degem_manoa || null,
   };
-  
+
   // Privacy-safe logging (mask VIN)
-  const maskedVin = vehicleDTO.vin ? 
-    `${vehicleDTO.vin.substring(0, 4)}****` : null;
-  
-  logger.debug({
-    carNumber: requestedCarNumber,
-    manufacturer: vehicleDTO.manufacturer,
-    model: vehicleDTO.model,
-    year: vehicleDTO.year,
-    hasEngine: Boolean(vehicleDTO.engine),
-    vinMasked: maskedVin
-  }, 'gov-service:vehicleDTO-mapped');
-  
+  const maskedVin = vehicleDTO.vin ? `${vehicleDTO.vin.substring(0, 4)}****` : null;
+
+  logger.debug(
+    {
+      carNumber: requestedCarNumber,
+      manufacturer: vehicleDTO.manufacturer,
+      model: vehicleDTO.model,
+      year: vehicleDTO.year,
+      hasEngine: Boolean(vehicleDTO.engine),
+      vinMasked: maskedVin,
+    },
+    'gov-service:vehicleDTO-mapped'
+  );
+
   return vehicleDTO;
 }
 
@@ -77,7 +83,7 @@ function createTelemetry(carNumber, startTime, found) {
     carNumber,
     found,
     latencyMs: Date.now() - startTime,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
 }
 
@@ -89,60 +95,72 @@ function createTelemetry(carNumber, startTime, found) {
  */
 async function getVehicle({ carNumber }) {
   const startTime = Date.now();
-  
+
   try {
-    logger.debug({
-      carNumber
-    }, 'gov-service:getVehicle:start');
+    logger.debug(
+      {
+        carNumber,
+      },
+      'gov-service:getVehicle:start'
+    );
 
     // Step 1: Call client layer for raw data
-    const rawResponse = await GovClient.searchVehicle(carNumber);
+    const rawResponse = await GovClientSearchVehicle(carNumber);
 
     // Step 2: Process response and extract records
     let vehicle = null;
     let found = false;
 
-    if (rawResponse.success && 
-        rawResponse.result && 
-        rawResponse.result.records && 
-        Array.isArray(rawResponse.result.records) &&
-        rawResponse.result.records.length > 0) {
-      
+    if (
+      rawResponse.success &&
+      rawResponse.result &&
+      rawResponse.result.records &&
+      Array.isArray(rawResponse.result.records) &&
+      rawResponse.result.records.length > 0
+    ) {
       // Take the first record (should be unique for license number)
       const record = rawResponse.result.records[0];
       vehicle = mapToVehicleDTO(record, carNumber);
       found = true;
 
-      logger.debug({
-        carNumber,
-        vehicleFound: true,
-        manufacturer: vehicle.manufacturer,
-        year: vehicle.year
-      }, 'gov-service:getVehicle:mapped');
+      logger.debug(
+        {
+          carNumber,
+          vehicleFound: true,
+          manufacturer: vehicle.manufacturer,
+          year: vehicle.year,
+        },
+        'gov-service:getVehicle:mapped'
+      );
     }
 
     const telemetry = createTelemetry(carNumber, startTime, found);
-    
-    logger.info({
-      carNumber,
-      found,
-      ...telemetry
-    }, 'gov-service:getVehicle:success');
+
+    logger.info(
+      {
+        carNumber,
+        found,
+        ...telemetry,
+      },
+      'gov-service:getVehicle:success'
+    );
 
     return {
       vehicle,
-      telemetry
+      telemetry,
     };
-
   } catch (error) {
     const telemetry = createTelemetry(carNumber, startTime, false);
-    
-    logger.error({
-      carNumber,
-      error: error.message,
-      code: error.code,
-      ...telemetry
-    }, 'gov-service:getVehicle:error');
+
+    logger.error(
+      {
+        carNumber,
+        error: error.message,
+        code: error.code,
+        ...telemetry,
+      },
+      'gov-service:getVehicle:error'
+    );
 
     // Re-throw client errors (they're already properly typed)
     if (error instanceof AppError) {
@@ -153,11 +171,9 @@ async function getVehicle({ carNumber }) {
     throw new AppError('UPSTREAM_ERROR', 500, 'Vehicle lookup failed', {
       service: 'gov',
       reason: 'service_error',
-      message: error.message
+      message: error.message,
     });
   }
 }
 
-module.exports = {
-  getVehicle
-};
+export { getVehicle };

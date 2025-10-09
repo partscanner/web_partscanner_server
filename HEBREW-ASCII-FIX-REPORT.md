@@ -342,3 +342,4 @@ When LLM returns Hebrew:
 
 **Final Result**: Hebrew characters can NO LONGER appear in `cleanSearch` or `parts.part` output. All non-ASCII characters are stripped with `toAscii()` at three enforcement points.
 
+
