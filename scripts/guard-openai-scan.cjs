@@ -35,6 +35,7 @@ const ACTIVE_LAYERS = [
 ];
 
 // Patterns to detect OpenAI/LLM SDK usage (not config references)
+// Phase 08: Removed translatePart patterns (file deleted)
 const OPENAI_PATTERNS = [
   /require\(['"]openai['"]\)/i,                    // require('openai')
   /from ['"]openai['"]/i,                          // from 'openai'
@@ -43,11 +44,11 @@ const OPENAI_PATTERNS = [
   /OpenAIService\./,                                // OpenAIService.method()
   /require\(.*OpenAIService/,                       // require(...OpenAIService)
   /require\(.*OpenAIManager/,                       // require(...OpenAIManager)
-  /translatePart\./,                                // translatePart.method() (legacy)
-  /translatePartToEnglish/,                         // translatePartToEnglish() (legacy)
+  /cleanSearchBuilder/,                             // cleanSearchBuilder (legacy, deleted in Phase 08)
 ];
 
 // Files explicitly allowed to have OpenAI (deprecated, will be removed Phase 10)
+// Phase 08: Removed cleanSearchBuilder.js and translatePart.js (deleted)
 const DEPRECATED_ALLOWLIST = [
   'src/managers/OpenAIManager.js',
   'src/integrations/OpenAIService.js',
@@ -57,8 +58,6 @@ const DEPRECATED_ALLOWLIST = [
   'src/prompts/resultVettingPrompt.js',
   'src/utils/aiJson.js',
   'src/utils/openaiAdapter.js',
-  'src/utils/cleanSearchBuilder.js',
-  'src/utils/translatePart.js',
 ];
 
 // Scan file for OpenAI patterns

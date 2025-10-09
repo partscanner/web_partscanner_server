@@ -1,28 +1,26 @@
 /**
  * Clean Search Canonicalization Utility - Space-Delimited Format
- * 
- * ⚠️  DEPRECATED: This module contains legacy cleanSearch functions with hardcoded fallbacks.
- * ⚠️  For new implementations, use cleanSearchBuilder.js which includes:
- * ⚠️  - Language detection (Hebrew vs English)
- * ⚠️  - Fixed Hebrew dictionary lookup  
- * ⚠️  - OpenAI LLM fallback for complex Hebrew terms
- * ⚠️  - Proper template order: {MAKER} {MODEL} {YEAR} {PART} {ENGINE}{SUBMODEL?}
- * ⚠️  - No hardcoded 'part' fallbacks
- * 
- * Legacy Responsibilities:
+ *
+ * Phase 08: Updated to be the PRIMARY cleanSearch utility per architecture
+ *
+ * Responsibilities:
  * - Normalize marketplace search queries to canonical space-delimited format
- * - Extract structured parts from free-text search strings
- * - Generate consistent "Maker Model Year Submodel EngineName UserQueryEn" format
+ * - Extract structured parts from inputs
+ * - Generate consistent "Maker Model Year Submodel UserQueryEn Engine" format
  * - Handle field extraction with defensive heuristics
  * - English-only output with ASCII validation
  * - NO VIN processing (privacy-first design)
- * 
+ *
+ * Canonical format (per tools/BackendArchitecture.md):
+ * "Maker Model Year [Submodel?] userQuery Engine"
+ * - Space-delimited, Submodel optional
+ * - userQuery always in English (translation handled by controller)
+ *
  * Architecture: Utils (stateless, deterministic helpers)
  * Dependencies: None (no IO, no state, no environment reads)
- * Used by: Legacy code - MarketplacesManager.js still uses finalizeCleanSearch
- * 
+ * Used by: MarketplacesController, MarketplacesManager
+ *
  * @module utils/cleanSearch
- * @deprecated Use cleanSearchBuilder.js instead
  */
 
 /**

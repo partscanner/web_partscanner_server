@@ -1,27 +1,27 @@
 /**
  * Marketplaces Controller - Handles marketplace configuration and aggregated search
  *
+ * Phase 08: Fully refactored to use architecture-compliant translation flow
+ *
  * Responsibilities:
  * - Handle POST /api/marketplaces for aggregated marketplace search
  * - Expose enabled/disabled status of marketplace providers (GET /api/marketplaces)
- * - Orchestrate OpenAIManager -> MarketplacesManager flow
+ * - Orchestrate translation (dictionary → GoogleTranslatorService) and cleanSearch building
  * - Return normalized responses with proper HTTP status codes
  * - NEVER expose secrets, API keys, or VIN data
  *
  * Architecture: Controllers (request orchestration)
- * Dependencies: OpenAIManager, MarketplacesManager, logger
+ * Dependencies: GoogleTranslatorService, MarketplacesManager, cleanSearch, lang, partsDictionary
  * Used by: Frontend for marketplace search aggregation and provider discovery
  *
  * @module controllers/MarketplacesController
  */
 
 import { logger } from '../utils/logger.js';
-// TODO(Phase 08): Replace legacy cleanSearchBuilder with canonical utilities
-// - Use utils/lang.js::isEnglish() for language detection
-// - Use services/GoogleTranslatorService.js::translateToEnglish() for translation
-// - Use utils/cleanSearch.js::buildCleanSearch() for canonical format
-// Current: cleanSearchBuilder → translatePart → OpenAIService (LEGACY path)
-import { buildCleanSearch } from '../utils/cleanSearchBuilder.js';
+import { isEnglish } from '../utils/lang.js';
+import { buildCleanSearch } from '../utils/cleanSearch.js';
+import * as GoogleTranslatorService from '../services/GoogleTranslatorService.js';
+import { translateFromDict } from '../utils/partsDictionary.js';
 import { aggregateMarketplaces } from '../managers/MarketplacesManager.js';
 import { config } from '../config/env.js';
 import { AppError } from '../errors/AppError.js';
@@ -35,6 +35,92 @@ import { AppError } from '../errors/AppError.js';
 function toBool(envValue, defaultValue = true) {
   if (envValue === undefined) return defaultValue;
   return String(envValue).toLowerCase() !== 'false';
+}
+
+/**
+ * Split userQuery into tokens and translate only non-English tokens
+ *
+ * Mixed-script handling:
+ * - Tokenize on whitespace
+ * - Detect which tokens are English vs non-English
+ * - Translate only non-English tokens (dictionary first, then GoogleTranslator)
+ * - Rejoin with spaces
+ *
+ * @param {string} userQuery - User query that may contain mixed scripts
+ * @returns {Promise<{translatedQuery: string, usedTranslation: boolean}>}
+ * @throws {AppError} SERVICE_UNAVAILABLE (503) if translation fails
+ * @private
+ */
+async function translateMixedScriptQuery(userQuery) {
+  const tokens = userQuery.trim().split(/\s+/);
+  const translatedTokens = [];
+  let usedTranslation = false;
+
+  for (const token of tokens) {
+    if (isEnglish(token)) {
+      // Token is English - keep as-is
+      translatedTokens.push(token);
+    } else {
+      // Token is non-English - try dictionary first
+      const dictTranslation = translateFromDict(token);
+      
+      if (dictTranslation) {
+        // Dictionary hit
+        translatedTokens.push(dictTranslation);
+        usedTranslation = true;
+        
+        logger.debug(
+          {
+            originalToken: token,
+            translatedToken: dictTranslation,
+            method: 'dictionary',
+          },
+          'controller:translate-mixed-script:dict-hit'
+        );
+      } else {
+        // Dictionary miss - use GoogleTranslatorService
+        try {
+          const googleTranslation = await GoogleTranslatorService.translateToEnglish(token);
+          translatedTokens.push(googleTranslation);
+          usedTranslation = true;
+          
+          logger.debug(
+            {
+              originalToken: token,
+              translatedToken: googleTranslation,
+              method: 'google-translate',
+            },
+            'controller:translate-mixed-script:google-hit'
+          );
+        } catch (error) {
+          // Translation service unavailable - throw 503
+          logger.error(
+            {
+              token,
+              error: error.message,
+            },
+            'controller:translate-mixed-script:translation-failed'
+          );
+          
+          throw new AppError(
+            'SERVICE_UNAVAILABLE',
+            503,
+            'Translation service unavailable',
+            {
+              code: 'TRANSLATION_UNAVAILABLE',
+              token,
+              originalError: error.message,
+            }
+          );
+        }
+      }
+    }
+  }
+
+  return {
+    translatedQuery: translatedTokens.join(' '),
+    usedTranslation,
+  };
 }
 
 /**
@@ -190,12 +276,22 @@ async function health(req, res, next) {
  * Aggregated marketplace search endpoint
  * POST /api/marketplaces
  *
+ * Phase 08 flow (architecture-compliant):
+ * 1. Detect if userQuery is English using isEnglish()
+ * 2. If non-English:
+ *    a. Try dictionary lookup first
+ *    b. If no dictionary hit, call GoogleTranslatorService
+ *    c. On translation failure, throw 503
+ * 3. Build canonical cleanSearch using buildCleanSearch()
+ * 4. Aggregate marketplace results via manager
+ * 5. Return response with aligned telemetry fields
+ *
  * @param {Object} req - Express request with validated body
  * @param {Object} req.body - Request body
  * @param {string} req.body.maker - Vehicle manufacturer
  * @param {string} req.body.model - Vehicle model
  * @param {number} req.body.year - Vehicle year
- * @param {string} req.body.userQuery - User's search query (may be Hebrew)
+ * @param {string} req.body.userQuery - User's search query (may be non-English)
  * @param {string} [req.body.subModel] - Optional sub-model
  * @param {string} [req.body.engine] - Optional engine code
  * @param {Object} res - Express response
@@ -206,89 +302,9 @@ async function search(req, res, next) {
   const startTime = Date.now();
   const reqId = req.id || `req_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-  // [BP1] Log environment configuration at request start
-  console.log('[BP1] ENV', {
-    OPENAI_ENABLED: process.env.OPENAI_ENABLED,
-    OPENAI_MODE: process.env.OPENAI_MODE,
-    OPENAI_MODEL: process.env.OPENAI_MODEL,
-  });
-
   try {
     // Extract validated input (VIN is explicitly NOT included in schema)
-    const {
-      maker,
-      model,
-      year,
-      userQuery,
-      subModel,
-      engine,
-      engineName,
-      translated,
-      cleanSearch: bodyCleanSearch,
-    } = req.body;
-    console.log('########################');
-    console.log('req.body in controller', req.body);
-    console.log('########################');
-
-    // Add detailed debug logging at controller entry
-    logger.info(
-      {
-        reqId,
-        bodyKeys: Object.keys(req.body),
-        env: {
-          AMZ: process.env.MARKET_AMAZON_ENABLED,
-          EBAY: process.env.MARKET_EBAY_ENABLED,
-          TEMU: process.env.MARKET_TEMU_ENABLED,
-          ALI: config.aliexpress.enabled,
-          MIC: config.madeInChina.enabled,
-          OPENAI_ENABLED: config.openai.enabled,
-          OPENAI_MODE: config.openai.mode,
-        },
-      },
-      'marketplaces:request'
-    );
-
-    // Privacy validation - ensure no VIN in any field (strict pattern)
-    const allFields = [maker, model, String(year), userQuery, subModel, engine].filter(Boolean);
-    const vinSuspicious = allFields.some(field => {
-      if (typeof field !== 'string') return false;
-      const cleaned = field.replace(/\s/g, '').toUpperCase();
-      return (
-        /^[A-HJ-NPR-Z0-9]{17}$/i.test(cleaned) || // Standard 17-char VIN
-        /^[A-HJ-NPR-Z0-9]{15,16}$/i.test(cleaned) || // Shorter VIN variants
-        (/VIN/i.test(field) && /[A-HJ-NPR-Z0-9]{10,}/i.test(field)) || // Contains "VIN" + long alphanumeric
-        /^[A-HJ-NPR-Z0-9]{13,20}$/i.test(cleaned) // Long alphanumeric sequences likely to be VIN
-      );
-    });
-
-    if (vinSuspicious) {
-      const suspiciousFields = allFields.filter(
-        field =>
-          typeof field === 'string' &&
-          (/\b[A-HJ-NPR-Z0-9]{17}\b/i.test(field) ||
-            /\b[A-HJ-NPR-Z0-9]{15,16}\b/i.test(field) ||
-            /TESTVIN\d+/i.test(field) ||
-            /^[A-HJ-NPR-Z0-9]{12,20}$/i.test(field.replace(/\s/g, '')))
-      );
-
-      logger.warn(
-        {
-          reqId,
-          vinSuspicious: true,
-          fieldsChecked: allFields.length,
-          suspiciousFieldsCount: suspiciousFields.length,
-        },
-        'marketplaces-controller:search:vin-detected-in-input'
-      );
-
-      return res.status(400).json({
-        error: {
-          code: 'VIN_NOT_ALLOWED',
-          message: 'VIN numbers or VIN-like strings are not allowed in marketplace search requests',
-          timestamp: new Date().toISOString(),
-        },
-      });
-    }
+    const { maker, model, year, userQuery, subModel, engine, engineName } = req.body;
 
     logger.info(
       {
@@ -303,38 +319,91 @@ async function search(req, res, next) {
       'marketplaces-controller:search:start'
     );
 
-    // Step 1: Build cleanSearch using new flow with language detection and dictionary lookup
+    // Privacy validation - ensure no VIN in any field (strict pattern)
+    const allFields = [maker, model, String(year), userQuery, subModel, engine].filter(Boolean);
+    const vinSuspicious = allFields.some((field) => {
+      if (typeof field !== 'string') return false;
+      const cleaned = field.replace(/\s/g, '').toUpperCase();
+      return (
+        /^[A-HJ-NPR-Z0-9]{17}$/i.test(cleaned) || // Standard 17-char VIN
+        /^[A-HJ-NPR-Z0-9]{15,16}$/i.test(cleaned) || // Shorter VIN variants
+        (/VIN/i.test(field) && /[A-HJ-NPR-Z0-9]{10,}/i.test(field)) || // Contains "VIN" + long alphanumeric
+        /^[A-HJ-NPR-Z0-9]{13,20}$/i.test(cleaned) // Long alphanumeric sequences likely to be VIN
+      );
+    });
+
+    if (vinSuspicious) {
+      logger.warn(
+        {
+          reqId,
+          vinSuspicious: true,
+        },
+        'marketplaces-controller:search:vin-detected-in-input'
+      );
+
+      return res.status(400).json({
+        error: {
+          code: 'VIN_NOT_ALLOWED',
+          message:
+            'VIN numbers or VIN-like strings are not allowed in marketplace search requests',
+          timestamp: new Date().toISOString(),
+        },
+      });
+    }
+
+    // Step 1: Language detection and translation (architecture-compliant flow)
+    const queryIsEnglish = isEnglish(userQuery);
+    let userQueryEn = userQuery;
+    let translatedUsed = false;
+
+    logger.debug(
+      {
+        reqId,
+        userQuery,
+        queryIsEnglish,
+      },
+      'marketplaces-controller:language-detection'
+    );
+
+    if (!queryIsEnglish) {
+      // Non-English query - try dictionary first, then GoogleTranslatorService
+      logger.info(
+        {
+          reqId,
+          userQuery,
+          queryLength: userQuery.length,
+        },
+        'marketplaces-controller:translation-required'
+      );
+
+      // Handle mixed-script queries (e.g., "brake כיסוי")
+      const translationResult = await translateMixedScriptQuery(userQuery);
+      userQueryEn = translationResult.translatedQuery;
+      translatedUsed = translationResult.usedTranslation;
+
+      logger.info(
+        {
+          reqId,
+          originalQuery: userQuery,
+          translatedQuery: userQueryEn,
+          translatedUsed,
+        },
+        'marketplaces-controller:translation-success'
+      );
+    }
+
+    // Step 2: Build canonical cleanSearch using architecture-compliant utility
     const finalEngine = engineName || engine;
-    const searchInput = {
+    const cleanSearchInput = {
       maker,
       model,
       year,
+      subModel, // Optional - will be omitted if absent
+      userQuery: userQueryEn, // Always English at this point
       engine: finalEngine,
-      subModel,
-      userQuery,
     };
 
-    // Log incoming request with requestId
-    console.log(
-      `[MARKETPLACES][${req.requestId}] IN userQuery="${userQuery}" maker="${maker}" model="${model}" year="${year}" engine="${finalEngine || 'none'}"`
-    );
-
-    const buildResult = await buildCleanSearch(searchInput, {
-      enableLogging: true,
-    });
-
-    // Handle errors from cleanSearch building
-    if (buildResult.error) {
-      throw new AppError('VALIDATION_ERROR', 400, `CleanSearch error: ${buildResult.error}`);
-    }
-
-    const cleanSearch = buildResult.cleanSearch;
-    const metadata = buildResult.metadata;
-    const telemetry = buildResult.telemetry;
-
-    // Define local variables using buildResult
-    const parts = buildResult.parts || null;
-    const translatedOut = buildResult.translated || null;
+    const cleanSearch = buildCleanSearch(cleanSearchInput);
 
     if (!cleanSearch || cleanSearch.trim().length === 0) {
       throw new AppError(
@@ -344,30 +413,16 @@ async function search(req, res, next) {
       );
     }
 
-    // Log cleanSearch result with complete tracing info
-    console.log(
-      `[MARKETPLACES][${req.requestId}] CLEAN parts.part="${buildResult.parts?.part}" cleanSearch="${cleanSearch}" lang="${telemetry?.language}" dictHit=${telemetry?.dictHit} usedLLM=${telemetry?.fallbackUsed}`
-    );
-
     logger.debug(
       {
         reqId,
-        canonicalCleanSearch: cleanSearch,
-        language: metadata.language,
-        dictHit: metadata.dictHit,
-        usedLLM: metadata.usedLLM,
-        originalQuery: metadata.originalQuery,
-        translatedPart: metadata.translatedPart,
-        extractedParts: buildResult.parts,
+        cleanSearch,
+        cleanSearchLength: cleanSearch.length,
       },
-      'marketplaces-controller:search:canonical-clean-search-built'
+      'marketplaces-controller:clean-search-built'
     );
 
-    // Step 2: Aggregate marketplace results
-    console.log(
-      `[MARKETPLACES][${req.requestId}] CALL providers with cleanSearch="${cleanSearch}"`
-    );
-
+    // Step 3: Aggregate marketplace results
     const aggregationResult = await aggregateMarketplaces({
       cleanSearch: cleanSearch,
       country: 'US', // Fixed to US for now
@@ -375,26 +430,27 @@ async function search(req, res, next) {
       correlationId: reqId,
     });
 
-    // Step 3: Build response (exact specification format)
-    // TODO(Phase 08): Fix telemetry to match architecture spec
-    // Current fields:  { language, fallbackUsed, dictHit }
-    // Expected fields: { languageDetected: "en"|"non-en", translatedUsed: boolean, cleanSearch: string }
+    // Step 4: Build response with architecture-compliant telemetry
+    const languageDetected = queryIsEnglish ? 'en' : 'non-en';
+
     const response = {
+      // Backward compatibility: cleanSearch at root
       cleanSearch,
-      parts,
-      translated: translatedOut,
+      
+      // Results and errors from manager
       results: aggregationResult.results,
       errors: aggregationResult.errors || {},
+      
+      // Request ID for tracing
       reqId,
-      telemetry: telemetry || {
-        fallbackUsed: false,
-        dictHit: false,
-        language: 'unknown',
+      
+      // Architecture-compliant telemetry (Phase 08)
+      telemetry: {
+        languageDetected, // "en" | "non-en"
+        translatedUsed, // boolean
+        cleanSearch, // Canonical search string
       },
     };
-
-    // [BP3] Log response telemetry before sending
-    console.log('[BP3] RESPONSE.TELEMETRY', response.telemetry || {});
 
     const totalLatency = Date.now() - startTime;
 
@@ -407,14 +463,13 @@ async function search(req, res, next) {
       {}
     );
 
-    console.log(`[CONTROLLER] Final results per provider:`, JSON.stringify(resultCounts, null, 2));
-
     // Log success with telemetry
     logger.info(
       {
         reqId,
-        canonicalCleanSearch: cleanSearch,
-        extractedParts: parts,
+        cleanSearch,
+        languageDetected,
+        translatedUsed,
         providersQueried: aggregationResult.telemetry.providersQueried,
         providersSucceeded: aggregationResult.telemetry.providersSucceeded,
         totalItems: aggregationResult.telemetry.totalItems,
@@ -434,22 +489,13 @@ async function search(req, res, next) {
         reqId,
         error: error.message,
         errorCode: error.code,
+        statusCode: error.statusCode || 500,
         totalLatencyMs: totalLatency,
       },
       'marketplaces-controller:search:error'
     );
 
-    // Handle OpenAI normalization failures specifically
-    if (error.message && error.message.includes('normalization')) {
-      return res.status(422).json({
-        error: {
-          code: 'NORMALIZATION_FAILED',
-          message: 'Failed to normalize search query',
-          timestamp: new Date().toISOString(),
-        },
-      });
-    }
-
+    // Pass to global error handler (which will handle AppError with proper status codes)
     next(error);
   }
 }
