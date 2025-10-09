@@ -12,12 +12,12 @@ export default {
   // Test environment
   testEnvironment: 'node',
 
-  // ES Modules support
-  extensionsToTreatAsEsm: ['.js'],
+  // ES Modules support (using NODE_OPTIONS=--experimental-vm-modules)
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
   transform: {},
+  transformIgnorePatterns: ['node_modules/(?!(supertest)/)'],
 
   // Test file patterns
   testMatch: ['**/tests/**/*.test.js', '**/tests/**/*.spec.js'],
@@ -31,8 +31,8 @@ export default {
   // Test timeout (10 seconds for integration tests)
   testTimeout: 10000,
 
-  // Setup files
-  setupFilesAfterEnv: ['<rootDir>/tests/setup.js'],
+  // Setup files (disabled for ESM - jest global not available)
+  // setupFilesAfterEnv: ['<rootDir>/tests/setup.js'],
 
   // Module paths
   moduleDirectories: ['node_modules', 'src'],

@@ -25,6 +25,12 @@ import { logger } from '../utils/logger.js';
 import { AppError } from '../errors/AppError.js';
 
 /**
+ * Internal state for test injection
+ * @private
+ */
+let _mockProvider = null;
+
+/**
  * Check if Google Translate service is enabled and configured
  *
  * @returns {boolean} True if service is configured and enabled
@@ -63,6 +69,11 @@ function isConfigured() {
  * @private
  */
 async function callGoogleTranslateProvider(text, options = {}) {
+  // Test injection: allow tests to provide a mock provider
+  if (_mockProvider) {
+    return await _mockProvider(text, options);
+  }
+
   // TODO (Phase 09+): Implement actual Google Cloud Translation API call
   // Example for v2:
   //   const { Translate } = require('@google-cloud/translate').v2;
@@ -225,4 +236,23 @@ async function isAvailable() {
   }
 }
 
-export { translateToEnglish, isAvailable, isConfigured };
+/**
+ * Set a mock provider for testing
+ * @param {Function|null} provider - Mock function(text, options) => Promise<string>
+ * @private
+ * @testonly
+ */
+function setMockProvider(provider) {
+  _mockProvider = provider;
+}
+
+/**
+ * Reset mock provider (for test cleanup)
+ * @private
+ * @testonly
+ */
+function resetMockProvider() {
+  _mockProvider = null;
+}
+
+export { translateToEnglish, isAvailable, isConfigured, setMockProvider, resetMockProvider };
