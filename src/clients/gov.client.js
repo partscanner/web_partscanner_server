@@ -20,7 +20,7 @@ import { createHttpClient, withRetries, withLogging } from '../utils/http.js';
 import { withCircuitBreaker } from '../utils/circuitBreaker.js';
 import { AppError } from '../errors/AppError.js';
 import { logger } from '../utils/logger.js';
-import govConfig from '../config/gov.config.js';
+import { govConfig } from '../config/gov.config.js';
 
 // Create configured HTTP client for GOV API
 const baseClient = createHttpClient({

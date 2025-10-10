@@ -13,7 +13,7 @@
  * @module schemas/gov
  */
 
-const z = require('zod');
+import z from 'zod';
 
 /**
  * Schema for GOV IL vehicle lookup endpoint

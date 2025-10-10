@@ -13,7 +13,7 @@
  * @module config/gov
  */
 
-const govConfig = {
+export const govConfig = {
   // Required environment variables
   baseURL: process.env.GOV_API_BASE_URL || 'https://data.gov.il/api/3/action/datastore_search',
   resourceId: process.env.GOV_RESOURCE_ID || '053cea08-09bc-40ec-8f7a-156f0677aff3',
@@ -36,4 +36,3 @@ if (!govConfig.resourceId) {
   throw new Error('GOV_RESOURCE_ID environment variable is required');
 }
 
-module.exports = govConfig;
