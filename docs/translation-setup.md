@@ -10,11 +10,11 @@
 
 The translation service provides English translation for non-English `userQuery` inputs. Translation affects **only** the user's part query; vehicle attributes (maker, model, year, engine, subModel) remain unchanged.
 
-**Current State (Phase 11):**
+**Current State (Phase 12):**
 - ✅ Feature flag exists (`GOOGLE_TRANSLATE_ENABLED`)
 - ✅ Service scaffolding complete
-- ⚠️ Provider integration **not yet implemented**
-- ⚠️ Real Google Cloud Translation API **not wired**
+- ✅ Provider integration **implemented** (Google Cloud Translation API v2)
+- ✅ Real Google Cloud Translation API **wired and tested**
 
 ---
 
@@ -94,15 +94,19 @@ The translation service provides English translation for non-English `userQuery`
 - [x] Dictionary fallback integration
 - [x] Telemetry alignment
 
+### ✅ Complete (Phase 12)
+
+- [x] **Google Cloud Translation API integration**
+  - [x] Choose library: `@google-cloud/translate` v2 ✅
+  - [x] Implement `callGoogleTranslateProvider()` function ✅
+  - [x] Add authentication (service account key) ✅
+  - [x] Map provider errors to `AppError` instances ✅
+
 ### ⚠️ Pending (Future Phase)
 
-- [ ] **Google Cloud Translation API integration**
-  - [ ] Choose library: `@google-cloud/translate` v2 or v3
-  - [ ] Implement `callGoogleTranslateProvider()` function
-  - [ ] Add authentication (service account key)
+- [ ] **Advanced Provider Features**
   - [ ] Add retry logic with exponential backoff
   - [ ] Add rate limiting (if needed)
-  - [ ] Map provider errors to `AppError` instances
 
 - [ ] **Credentials Management**
   - [ ] Document service account creation
@@ -157,12 +161,13 @@ The translation service provides English translation for non-English `userQuery`
 
 **Suite:** `tests/services/GoogleTranslatorService.test.js`
 
-**Coverage:** 22/22 tests passing
+**Coverage:** 25/25 tests passing (Phase 12 update)
 - Configuration checks
 - Availability checks
 - Input validation
 - Service unavailable (flag disabled)
 - Successful translation (mocked provider)
+- Edge cases (whitespace trimming, large inputs, provider errors)
 
 **Run:**
 ```bash
@@ -176,6 +181,69 @@ import { setMockProvider, resetMockProvider } from '../../src/services/GoogleTra
 // In tests:
 setMockProvider(async (text) => `translated_${text}`);
 ```
+
+**Zero Network Calls:** ✅ All unit tests are deterministic and do not hit the live API.
+
+---
+
+### E2E Tests (Optional, Live API)
+
+**Phase 12:** Added optional e2e tests for Hebrew automotive terms.
+
+**Suite:** `tests/services/GoogleTranslatorService.e2e.test.js`
+
+**⚠️ IMPORTANT:** These tests are **SKIPPED by default** and only run when explicitly enabled.
+
+**Network Calls:** YES (consumes Google Cloud Translation quota)  
+**Cost:** YES (real API calls)  
+**CI:** Should be skipped (no env vars set)
+
+#### Quick Start (E2E)
+
+1. **Export environment variables:**
+```bash
+export GOOGLE_TRANSLATE_ENABLED=true
+export GOOGLE_TRANSLATE_PROJECT_ID=carparts-474711
+export GOOGLE_APPLICATION_CREDENTIALS=/Users/alenwuhl/.config/gcloud/service-accounts/carparts-sa.json
+export RUN_E2E_TRANSLATE=1
+```
+
+2. **Run e2e tests:**
+```bash
+npm test -- tests/services/GoogleTranslatorService.e2e.test.js
+```
+
+3. **Verify output:**
+```
+⚠️  RUNNING E2E TESTS WITH REAL API ⚠️
+✅ "בלמים" → brakes
+✅ "מגבים" → wipers
+✅ "מסנן שמן" → oil filter
+✅ "פלאגים" → spark plugs
+✅ "רדיאטור" → radiator
+```
+
+#### E2E Test Coverage
+
+**Hebrew Automotive Terms:**
+- `"בלמים"` → must contain "brake"
+- `"מגבים"` → must contain "wiper"
+- `"מסנן שמן"` → must contain "oil filter"
+- `"פלאגים"` → must contain "spark plug"
+- `"רדיאטור"` → must contain "radiator"
+
+**Translation Quality:**
+- Leading/trailing whitespace trimmed
+- Multi-word phrases handled correctly
+- Mixed Hebrew + Latin characters
+
+**Error Handling:**
+- Empty strings → 400 VALIDATION_ERROR
+- Whitespace-only → 400 VALIDATION_ERROR
+
+**Skip Conditions:**
+- If `GOOGLE_TRANSLATE_ENABLED ≠ "true"` → all tests skipped
+- If `RUN_E2E_TRANSLATE ≠ "1"` → all tests skipped
 
 ---
 
@@ -238,31 +306,45 @@ setMockProvider(async (text) => `translated_${text}`);
 
 ---
 
-## Next Steps (Future Phase)
+## Implementation Status Update (Phase 12)
 
-1. **Choose Provider Library:**
-   - Evaluate `@google-cloud/translate` v2 vs v3
-   - Consider latency, features, and regional endpoints
+**✅ COMPLETE:**
 
-2. **Set Up Google Cloud Project:**
-   - Create project
-   - Enable Cloud Translation API
-   - Create service account
-   - Generate JSON key file
+1. **Provider Library:**
+   - ✅ Chosen: `@google-cloud/translate` v2 (simpler, REST-based)
+   - ✅ Installed: `npm install @google-cloud/translate`
 
-3. **Implement Provider Integration:**
-   - Wire `callGoogleTranslateProvider()` with real API
-   - Add retry logic and error mapping
-   - Test with real credentials in staging
+2. **Provider Integration:**
+   - ✅ Implemented `callGoogleTranslateProvider()` with real Google Cloud Translation API
+   - ✅ Error mapping to `AppError` (503 SERVICE_UNAVAILABLE)
+   - ✅ Result trimming (no leading/trailing whitespace)
+   - ✅ Auto-detection of source language
 
-4. **Update Tests:**
-   - Add integration tests (if ESM mocking resolved)
-   - Test with real API in CI/CD (optional)
+3. **Testing:**
+   - ✅ Unit tests updated (25/25 passing, zero network calls)
+   - ✅ E2E tests added for Hebrew automotive terms (opt-in)
+   - ✅ All tests pass locally with mocked provider
 
-5. **Document Deployment:**
-   - How to deploy credentials securely
-   - How to rotate keys
-   - Monitoring and alerting recommendations
+4. **Documentation:**
+   - ✅ E2E quick start guide added
+   - ✅ Skip conditions documented
+   - ✅ Hebrew term coverage documented
+
+**⚠️ PENDING (Future):**
+
+1. **Advanced Features:**
+   - [ ] Retry logic with exponential backoff (currently single attempt)
+   - [ ] Rate limiting (if needed)
+   - [ ] Caching for repeated translations
+
+2. **Deployment:**
+   - [ ] Document credential deployment securely
+   - [ ] Document key rotation process
+   - [ ] Add monitoring and alerting recommendations
+
+3. **Testing:**
+   - [ ] Controller integration tests (pending ESM mocking solution)
+   - [ ] CI/CD integration with optional e2e tests
 
 ---
 

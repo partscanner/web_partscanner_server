@@ -260,6 +260,46 @@ describe('GoogleTranslatorService', () => {
         const result = await translateToEnglish('בלמים!!!');
         expect(result).toBe('brakes!!!');
       });
+
+      it('trims leading and trailing whitespace from result', async () => {
+        setMockProvider(async (text) => '  brake pads  ');
+        
+        const result = await translateToEnglish('בלמים');
+        expect(result).toBe('brake pads');
+        expect(result).not.toMatch(/^\s/);
+        expect(result).not.toMatch(/\s$/);
+      });
+
+      it('handles large input within schema limits', async () => {
+        // Schema allows up to 200 chars for userQuery
+        const largeInput = 'בלמים קדמיים אחוריים מגבי שמשות מסנן אוויר מסנן שמן רדיאטור צינור קירור משאבת מים תרמוסטט חגורת טיימינג גלגלי שיניים סרן פרפר גז חיישן חמצן פלאגים ממסרים נתיכים';
+        
+        setMockProvider(async (text) => {
+          expect(text.length).toBeLessThanOrEqual(200);
+          return 'front rear brakes wipers air filter oil filter radiator cooling hose water pump thermostat timing belt gears axle throttle oxygen sensor spark plugs relays fuses';
+        });
+
+        const result = await translateToEnglish(largeInput);
+        expect(result).toContain('brakes');
+        expect(result).toContain('radiator');
+      });
+
+      it('maps non-standard provider errors to 503 with details', async () => {
+        setMockProvider(async (text) => {
+          const error = new Error('Unexpected provider failure');
+          error.code = 'PROVIDER_WEIRD_ERROR';
+          throw error;
+        });
+
+        await expect(translateToEnglish('בלמים')).rejects.toMatchObject({
+          code: 'SERVICE_UNAVAILABLE',
+          status: 503,
+          message: expect.stringContaining('Translation service failed'),
+          details: expect.objectContaining({
+            originalError: expect.stringContaining('Unexpected provider failure'),
+          }),
+        });
+      });
     });
   });
 

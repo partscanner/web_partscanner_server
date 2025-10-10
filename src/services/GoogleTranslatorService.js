@@ -21,6 +21,7 @@
  * @module services/GoogleTranslatorService
  */
 
+import { v2 as translateV2 } from '@google-cloud/translate';
 import { logger } from '../utils/logger.js';
 import { AppError } from '../errors/AppError.js';
 
@@ -55,15 +56,14 @@ function isConfigured() {
 }
 
 /**
- * Provider-specific translation function (placeholder for v2/v3 implementation)
+ * Provider-specific translation function using Google Cloud Translation API v2
  *
- * TODO (Phase 09+): Replace with actual Google Cloud Translation API call
- * Options:
- * - @google-cloud/translate v2 (simpler, REST-based)
- * - @google-cloud/translate v3 (advanced features, regional endpoints)
+ * Phase 12: Implemented with @google-cloud/translate v2 (simpler, REST-based)
  *
  * @param {string} text - Text to translate
  * @param {Object} options - Translation options
+ * @param {string} [options.sourceLanguage] - Source language code (auto-detect if not provided)
+ * @param {string} [options.targetLanguage='en'] - Target language code
  * @returns {Promise<string>} Translated English text
  * @throws {Error} If translation fails
  * @private
@@ -71,39 +71,71 @@ function isConfigured() {
 async function callGoogleTranslateProvider(text, options = {}) {
   // Test injection: allow tests to provide a mock provider
   if (_mockProvider) {
-    return await _mockProvider(text, options);
+    const result = await _mockProvider(text, options);
+    // Always trim results, even from mock provider
+    return result.trim();
   }
 
-  // TODO (Phase 09+): Implement actual Google Cloud Translation API call
-  // Example for v2:
-  //   const { Translate } = require('@google-cloud/translate').v2;
-  //   const translate = new Translate({
-  //     projectId: process.env.GOOGLE_TRANSLATE_PROJECT_ID,
-  //     keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
-  //   });
-  //   const [translation] = await translate.translate(text, 'en');
-  //   return translation;
-  //
-  // Example for v3:
-  //   const { TranslationServiceClient } = require('@google-cloud/translate').v3;
-  //   const client = new TranslationServiceClient();
-  //   const [response] = await client.translateText({
-  //     parent: `projects/${projectId}/locations/global`,
-  //     contents: [text],
-  //     targetLanguageCode: 'en',
-  //   });
-  //   return response.translations[0].translatedText;
+  // Create Google Translate client with credentials from env
+  const { Translate } = translateV2;
+  const translate = new Translate({
+    projectId: process.env.GOOGLE_TRANSLATE_PROJECT_ID,
+    keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
+  });
 
-  logger.warn(
-    {
-      text: text.substring(0, 50) + (text.length > 50 ? '...' : ''),
-      textLength: text.length,
-      targetLang: 'en',
-    },
-    'google-translator:provider:not-implemented'
-  );
+  try {
+    // Build translation options
+    const translateOptions = {
+      to: options.targetLanguage || 'en',
+    };
 
-  throw new Error('Google Translate provider not implemented - awaiting v2/v3 integration');
+    // If source language is explicitly provided, include it
+    if (options.sourceLanguage && options.sourceLanguage !== 'auto') {
+      translateOptions.from = options.sourceLanguage;
+    }
+    // Otherwise, Google Translate will auto-detect the source language
+
+    logger.debug(
+      {
+        textLength: text.length,
+        sourceLanguage: translateOptions.from || 'auto',
+        targetLanguage: translateOptions.to,
+      },
+      'google-translator:provider:call'
+    );
+
+    // Call Google Cloud Translation API
+    // Returns: [translation, apiResponse]
+    const [translation] = await translate.translate(text, translateOptions);
+
+    // Trim whitespace from result
+    const result = translation.trim();
+
+    logger.debug(
+      {
+        originalLength: text.length,
+        translatedLength: result.length,
+      },
+      'google-translator:provider:success'
+    );
+
+    return result;
+  } catch (error) {
+    // Map all provider errors to a structured error for upstream handling
+    logger.error(
+      {
+        error: error.message,
+        code: error.code,
+        textLength: text.length,
+      },
+      'google-translator:provider:error'
+    );
+
+    // Throw a plain Error (will be caught and wrapped in AppError by translateToEnglish)
+    throw new Error(
+      `Google Translate provider error: ${error.message || 'Unknown error'}`
+    );
+  }
 }
 
 /**
