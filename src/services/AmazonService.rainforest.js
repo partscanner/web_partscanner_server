@@ -26,7 +26,10 @@ import https from 'https';
 import { AppError } from '../errors/AppError.js';
 import { logger } from '../utils/logger.js';
 import { config, maskKey } from '../config/env.js';
-import { v2 as translateV2 } from '@google-cloud/translate';
+import { convertUSDtoILS } from '../utils/currency.js';
+import { translateToHebrew } from '../utils/translation.js';
+import { normalizeAmazonProduct } from '../utils/normalizeProduct.js';
+import { createTelemetry } from '../utils/telemetry.js';
 
 // Rainforest API configuration from environment
 const rainforestConfig = {
@@ -41,6 +44,12 @@ const rainforestConfig = {
   currency: process.env.CURRENCY || 'ILS',
   timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for RapidAPI
   retries: Number(process.env.AMAZON_RETRIES) || 2,
+  // Phase 6B: Shipping filter
+  filterShipIsrael: process.env.FILTER_SHIP_ISRAEL === 'true',
+  // Diagnostic: Full raw product inspection (temporary)
+  debugShippingAnalysis: process.env.DEBUG_SHIPPING_ANALYSIS === 'true',
+  // Zipcode localization (optional)
+  customerZipcode: process.env.RAINFOREST_CUSTOMER_ZIPCODE || null,
 };
 
 // One-time startup logging (always show when enabled)
@@ -52,6 +61,28 @@ if (rainforestConfig.enabled && rainforestConfig.apiKey) {
   console.log(
     `[AMAZON-RAINFOREST] API key: ${maskedKey}`
   );
+  console.log(
+    `[AMAZON-RAINFOREST] Phase 6B – Israel shipping filter: ${rainforestConfig.filterShipIsrael ? 'ENABLED' : 'DISABLED'}`
+  );
+  
+  // Zipcode localization status
+  if (rainforestConfig.customerZipcode) {
+    console.log(
+      `[AMAZON-RAINFOREST] 📍 Zipcode localization: ENABLED (zipcode = ${rainforestConfig.customerZipcode})`
+    );
+  } else {
+    console.log(
+      `[AMAZON-RAINFOREST] 📍 Zipcode localization: DISABLED (no RAINFOREST_CUSTOMER_ZIPCODE set)`
+    );
+  }
+  
+  if (rainforestConfig.debugShippingAnalysis) {
+    console.log('-------------------------------- +++++++++++++++++++++++++++++++++++');
+    console.log(
+      `[AMAZON-RAINFOREST] 🔍 DIAGNOSTIC MODE – Full raw product inspection ENABLED (DEBUG_SHIPPING_ANALYSIS=true)`
+    );
+    console.log('-------------------------------- +++++++++++++++++++++++++++++++++++');
+  }
 }
 
 // Detailed configuration logging (debug mode only)
@@ -74,92 +105,85 @@ if (config.features.marketDebug) {
   );
 }
 
-/**
- * Convert USD price to ILS
- * Uses hardcoded conversion rate (Phase 3)
- * Will be replaced with dynamic converter in Phase 6
- * 
- * @param {number} priceUSD - Price in USD
- * @returns {number} Price in ILS
- */
-function convertToILS(priceUSD) {
-  const USD_TO_ILS_RATE = 3.4;
-  if (!priceUSD || typeof priceUSD !== 'number' || isNaN(priceUSD)) {
-    return null;
-  }
-  return Math.round(priceUSD * USD_TO_ILS_RATE * 100) / 100; // Round to 2 decimals
-}
+// Phase 6: Currency conversion and translation moved to utility modules
+// - convertUSDtoILS from '../utils/currency.js'
+// - translateToHebrew from '../utils/translation.js'
 
 /**
- * Translate text to Hebrew using Google Translate
- * Graceful fallback to original text on failure
+ * Phase 6B: Detect if product ships to Israel based on Rainforest API delivery fields
+ * Analyzes delivery tagline, text, and availability for Israel shipping indicators
  * 
- * @param {string} text - Text to translate
- * @returns {Promise<string>} Translated text or original on failure
+ * @param {Object} item - Raw Rainforest product with delivery/availability data
+ * @returns {Object} Shipping detection result
  */
-async function translateToHebrew(text) {
-  if (!text || typeof text !== 'string') {
-    return text || '';
+function detectIsraelShipping(item) {
+  // Default result structure
+  const result = {
+    shipsToIsrael: false,
+    shippingStatus: 'Unknown or not available',
+    deliveryPhrase: null,
+  };
+
+  if (!item || typeof item !== 'object') {
+    return result;
   }
 
-  // Check if Google Translate is configured
-  const translateEnabled = process.env.GOOGLE_TRANSLATE_ENABLED === 'true';
-  const hasCredentials = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS);
-  const hasProjectId = Boolean(process.env.GOOGLE_TRANSLATE_PROJECT_ID);
+  // Extract delivery and availability text fields
+  const deliveryTagline = item.delivery?.tagline || '';
+  const deliveryText = item.delivery?.text || '';
+  const availabilityRaw = item.availability?.raw || '';
+  const availabilityType = item.availability?.type || '';
+  
+  // Combine all relevant text for analysis
+  const combinedText = [
+    deliveryTagline,
+    deliveryText,
+    availabilityRaw,
+    availabilityType,
+  ].join(' ').toLowerCase();
 
-  if (!translateEnabled || !hasCredentials || !hasProjectId) {
+  // Store the most relevant delivery phrase for display
+  result.deliveryPhrase = deliveryTagline || deliveryText || availabilityRaw || null;
+
+  // Detection logic: case-insensitive match for "israel"
+  if (combinedText.includes('israel')) {
+    result.shipsToIsrael = true;
+    result.shippingStatus = 'Ships to Israel';
+    
     logger.debug(
       {
         service: 'amazon-rainforest',
-        translateEnabled,
-        hasCredentials,
-        hasProjectId,
+        asin: item.asin,
+        detected: 'israel_shipping_confirmed',
+        phrase: result.deliveryPhrase?.substring(0, 100),
       },
-      'google-translate:not-configured:using-original-text'
+      'shipping:israel:detected'
     );
-    return text; // Fallback to original text
-  }
-
-  try {
-    const { Translate } = translateV2;
-    const translate = new Translate({
-      projectId: process.env.GOOGLE_TRANSLATE_PROJECT_ID,
-      keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
-    });
-
-    const [translation] = await translate.translate(text, {
-      from: 'en',
-      to: 'he',
-    });
-
+  } else if (deliveryTagline || deliveryText) {
+    // Has delivery info but doesn't mention Israel
+    result.shippingStatus = 'Delivery available (Israel not mentioned)';
+    
     logger.debug(
       {
         service: 'amazon-rainforest',
-        originalLength: text.length,
-        translatedLength: translation.length,
+        asin: item.asin,
+        detected: 'delivery_info_present_no_israel',
+        phrase: result.deliveryPhrase?.substring(0, 100),
       },
-      'hebrew-translation:success'
+      'shipping:no-israel-mention'
     );
-
-    return translation.trim();
-  } catch (error) {
-    logger.warn(
-      {
-        service: 'amazon-rainforest',
-        error: error.message,
-        textLength: text.length,
-      },
-      'hebrew-translation:failed:using-original-text'
-    );
-    return text; // Fallback to original text on error
   }
+
+  return result;
 }
 
 /**
- * Normalize Rainforest product item to standard marketplace format
+ * Normalize and translate Rainforest product item
+ * Phase 6: Uses utility modules for normalization and translation
+ * Phase 6B: Adds shipping-to-Israel detection
  * 
  * @param {Object} item - Raw Rainforest product
- * @returns {Promise<Object>} Normalized product with Hebrew translation
+ * @returns {Promise<Object>} Normalized product with Hebrew translation and shipping info
  */
 async function normalizeRainforestItem(item) {
   if (!item || typeof item !== 'object') {
@@ -167,44 +191,27 @@ async function normalizeRainforestItem(item) {
   }
 
   try {
-    // Extract fields with null safety
-    const url = item.link || null;
+    // Translate title to Hebrew first (utility handles fallback)
     const title = item.title || '';
-    const image = item.image || null;
-    const price = item.price?.value || null;
-    const currency = item.price?.currency || 'USD';
-    const asin = item.asin || null;
+    const titleHebrew = title ? await translateToHebrew(title) : '';
 
-    // Validate required fields
-    if (!url || !title) {
-      return null;
-    }
+    // Phase 6B: Detect shipping to Israel
+    const shippingInfo = detectIsraelShipping(item);
 
-    // Translate title to Hebrew (with fallback)
-    const titleHebrew = await translateToHebrew(title);
-
-    // Convert price to ILS if needed
-    let priceILS = null;
-    if (price && typeof price === 'number') {
-      if (currency === 'ILS') {
-        priceILS = price;
-      } else if (currency === 'USD') {
-        priceILS = convertToILS(price);
-      }
-    }
-
-    return {
-      url: url,
-      title: title,
-      titleHebrew: titleHebrew,
-      image: image,
-      price: price,
-      currency: currency,
-      priceILS: priceILS,
-      id: asin,
-      source: 'amazon',
+    // Use normalizeProduct utility for standardization
+    const normalizedProduct = normalizeAmazonProduct(item, {
+      titleHebrew,
       deliveryCountry: rainforestConfig.deliveryCountry,
-    };
+    });
+
+    // Add shipping detection fields (Phase 6B)
+    if (normalizedProduct) {
+      normalizedProduct.shipsToIsrael = shippingInfo.shipsToIsrael;
+      normalizedProduct.shippingStatus = shippingInfo.shippingStatus;
+      normalizedProduct.deliveryPhrase = shippingInfo.deliveryPhrase;
+    }
+
+    return normalizedProduct;
   } catch (error) {
     logger.warn(
       {
@@ -283,22 +290,17 @@ function makeRainforestRequest(path) {
   });
 }
 
-/**
- * Create telemetry metadata
- * @param {Object} params - Request parameters
- * @param {number} startTime - Request start timestamp
- * @returns {Object} Telemetry object
- */
-function createTelemetry(params, startTime) {
-  return {
+// Phase 6: Telemetry creation moved to utility module
+// Uses createTelemetry from '../utils/telemetry.js'
+// Helper wrapper to maintain backward compatibility
+function createServiceTelemetry(params, startTime) {
+  return createTelemetry('rainforest_api', 3, startTime, {
     cleanSearchLength: params.cleanSearch?.length || 0,
     country: params.country,
     page: params.page,
-    latencyMs: Date.now() - startTime,
-    timestamp: new Date().toISOString(),
-    phase: 3,
-    service: 'rainforest_api',
-  };
+    customerZipcode: rainforestConfig.customerZipcode || null,
+    usedZipcode: Boolean(rainforestConfig.customerZipcode),
+  });
 }
 
 /**
@@ -355,6 +357,18 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
     queryParams.set('amazon_domain', rainforestConfig.amazonDomain);  // e.g., amazon.com
     queryParams.set('search_term', normalizedCleanSearch);  // Correct parameter name
     queryParams.set('page', String(page));  // Page number
+    
+    // Optional: Customer zipcode for localization
+    if (rainforestConfig.customerZipcode) {
+      queryParams.set('customer_zipcode', rainforestConfig.customerZipcode);
+      logger.debug(
+        {
+          service: 'amazon-rainforest',
+          customerZipcode: rainforestConfig.customerZipcode,
+        },
+        'rainforest:zipcode-localization:enabled'
+      );
+    }
     // Note: language and country are optional parameters for filtering/localization
 
     const url = `/request?${queryParams.toString()}`;  // Correct endpoint
@@ -453,12 +467,40 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       console.log(`[AMAZON-RAINFOREST] First item: "${title}" (ASIN: ${asin})`);
     }
 
+    // 🔍 DIAGNOSTIC MODE: Full raw product inspection (temporary feature for shipping analysis)
+    if (rainforestConfig.debugShippingAnalysis && rawItems.length > 0) {
+      console.log('\n' + '='.repeat(80));
+      console.log('🔍 [DEBUG][SHIPPING ANALYSIS] Raw Rainforest API Products (Before Normalization)');
+      console.log('='.repeat(80));
+      
+      // Limit to first 5 items to reduce noise
+      const itemsToInspect = rawItems.slice(0, Math.min(5, rawItems.length));
+      
+      itemsToInspect.forEach((item, index) => {
+        console.log(`\n${'─'.repeat(80)}`);
+        console.log(`📦 Raw Product #${index + 1} of ${rawItems.length}`);
+        console.log(`   Title: ${item.title || 'N/A'}`);
+        console.log(`   ASIN: ${item.asin || 'N/A'}`);
+        console.log(`${'─'.repeat(80)}`);
+        console.log(JSON.stringify(item, null, 2));
+        console.log(`${'─'.repeat(80)}\n`);
+      });
+      
+      if (rawItems.length > 5) {
+        console.log(`\n⚠️  Showing first 5 of ${rawItems.length} products. Set limit in code to see more.\n`);
+      }
+      
+      console.log('='.repeat(80));
+      console.log('🔍 [DEBUG][SHIPPING ANALYSIS] End of raw product inspection');
+      console.log('='.repeat(80) + '\n');
+    }
+
     // Normalize items with Hebrew translation (parallel processing)
     const normalizedItemsPromises = rawItems.map(item => normalizeRainforestItem(item));
     const normalizedItems = await Promise.all(normalizedItemsPromises);
 
     // Filter out null items
-    const items = normalizedItems.filter(item => item !== null);
+    let items = normalizedItems.filter(item => item !== null);
 
     // Debug logging for extraction
     if (config.features.marketDebug) {
@@ -477,7 +519,48 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       );
     }
 
-    const telemetry = createTelemetry({ cleanSearch, country, page }, startTime);
+    // Phase 6B: Optional filtering by Israel shipping
+    let shippingStats = {
+      totalItems: items.length,
+      shipsToIsrael: items.filter(item => item.shipsToIsrael === true).length,
+      noShippingInfo: items.filter(item => item.shipsToIsrael === false).length,
+    };
+
+    if (rainforestConfig.filterShipIsrael) {
+      const itemsBeforeFilter = items.length;
+      items = items.filter(item => item.shipsToIsrael === true);
+      
+      console.log(
+        `[AMAZON-RAINFOREST] Shipping filter: ${itemsBeforeFilter} items → ${items.length} ship to Israel (${itemsBeforeFilter - items.length} filtered)`
+      );
+
+      logger.info(
+        {
+          service: 'amazon-rainforest',
+          filterEnabled: true,
+          itemsBeforeFilter,
+          itemsAfterFilter: items.length,
+          itemsFiltered: itemsBeforeFilter - items.length,
+        },
+        'shipping:filter:applied'
+      );
+    } else {
+      // Log shipping stats even when filter is disabled
+      console.log(
+        `[AMAZON-RAINFOREST] Shipping stats: ${shippingStats.totalItems} items (${shippingStats.shipsToIsrael} ship to Israel, ${shippingStats.noShippingInfo} unknown)`
+      );
+
+      logger.debug(
+        {
+          service: 'amazon-rainforest',
+          filterEnabled: false,
+          ...shippingStats,
+        },
+        'shipping:stats:no-filter'
+      );
+    }
+
+    const telemetry = createServiceTelemetry({ cleanSearch, country, page }, startTime);
 
     logger.info(
       {
@@ -502,7 +585,7 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       telemetry: telemetry,
     };
   } catch (error) {
-    const telemetry = createTelemetry({ cleanSearch, country, page }, startTime);
+    const telemetry = createServiceTelemetry({ cleanSearch, country, page }, startTime);
 
     // Enhanced error logging with response details
     console.error('Rainforest error:', error.response?.status, error.response?.data || error.message);
@@ -615,6 +698,11 @@ async function health() {
     queryParams.set('search_term', 'test');  // Correct parameter name
     queryParams.set('amazon_domain', rainforestConfig.amazonDomain);
     queryParams.set('page', '1');
+    
+    // Include customer_zipcode if configured
+    if (rainforestConfig.customerZipcode) {
+      queryParams.set('customer_zipcode', rainforestConfig.customerZipcode);
+    }
 
     const response = await makeRainforestRequest(`/request?${queryParams.toString()}`);
     const latency = Date.now() - startTime;

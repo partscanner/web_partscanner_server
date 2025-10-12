@@ -59,7 +59,9 @@ function getProviderFlags() {
 
 /**
  * Normalize provider result item to standard format
- * @param {Object} item - Raw provider item
+ * Phase 6: Updated to detect already-normalized items from utility modules
+ * 
+ * @param {Object} item - Raw provider item or already-normalized item
  * @param {string} source - Provider source name
  * @returns {Object|null} Normalized item or null if invalid
  */
@@ -68,7 +70,18 @@ function normalizeProviderItem(item, source) {
     return null;
   }
 
-  // Extract fields with provider-specific field name mapping
+  // Phase 6: Check if item is already normalized (has source field and matches current source)
+  // Items normalized by utility modules will have: url, title, titleHebrew, priceILS, source, etc.
+  if (item.source === source && item.url && item.title) {
+    // Item is already normalized by service utility - pass through unchanged
+    logger.debug(
+      { source, itemId: item.id },
+      'manager:item-already-normalized:pass-through'
+    );
+    return item;
+  }
+
+  // Legacy normalization for services that don't use utility modules yet
   let url, title, image, price, currency, itemId;
 
   switch (source) {
