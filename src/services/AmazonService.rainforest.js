@@ -22,8 +22,7 @@
  * @module services/AmazonService.rainforest
  */
 
-import { createHttpClient, withRetries, withLogging } from '../utils/http.js';
-import { withCircuitBreaker } from '../utils/circuitBreaker.js';
+import https from 'https';
 import { AppError } from '../errors/AppError.js';
 import { logger } from '../utils/logger.js';
 import { config, maskKey } from '../config/env.js';
@@ -33,18 +32,29 @@ import { v2 as translateV2 } from '@google-cloud/translate';
 const rainforestConfig = {
   enabled: config.amazon.enabled, // Use same enable flag as Amazon
   apiKey: process.env.RAINFOREST_API_KEY || '',
-  host: 'rainforest-api.p.rapidapi.com',
-  baseUrl: 'https://rainforest-api.p.rapidapi.com',
+  host: 'rainforest2.p.rapidapi.com',  // Correct RapidAPI host
+  baseUrl: 'https://rainforest2.p.rapidapi.com',  // Correct base URL
   amazonDomain: process.env.AMAZON_DOMAIN || 'amazon.com',
   language: process.env.AMAZON_LANGUAGE || 'en_US',
   deliveryCountry: process.env.AMAZON_DELIVERY_COUNTRY || 'IL',
   customerLocation: process.env.CUSTOMER_LOCATION || 'Israel',
   currency: process.env.CURRENCY || 'ILS',
-  timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 10000,
+  timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for RapidAPI
   retries: Number(process.env.AMAZON_RETRIES) || 2,
 };
 
-// One-time configuration logging
+// One-time startup logging (always show when enabled)
+if (rainforestConfig.enabled && rainforestConfig.apiKey) {
+  const maskedKey = maskKey(rainforestConfig.apiKey);
+  console.log(
+    `[AMAZON-RAINFOREST] Ready – using host ${rainforestConfig.host} (timeout: ${rainforestConfig.timeoutMs}ms)`
+  );
+  console.log(
+    `[AMAZON-RAINFOREST] API key: ${maskedKey}`
+  );
+}
+
+// Detailed configuration logging (debug mode only)
 if (config.features.marketDebug) {
   logger.info(
     {
@@ -208,32 +218,70 @@ async function normalizeRainforestItem(item) {
   }
 }
 
-// Create configured HTTP client for Rainforest API
-const baseClient = createHttpClient({
-  timeoutMs: rainforestConfig.timeoutMs,
-  baseURL: rainforestConfig.baseUrl,
-  headers: {
-    'x-rapidapi-key': rainforestConfig.apiKey,
-    'x-rapidapi-host': rainforestConfig.host,
-    'Accept': 'application/json',
-  },
-});
+/**
+ * Make a native HTTPS request to Rainforest API
+ * This replaces Axios to avoid RapidAPI gateway transformation issues
+ * 
+ * @param {string} path - Request path with query parameters
+ * @returns {Promise<{status: number, data: any}>}
+ */
+function makeRainforestRequest(path) {
+  return new Promise((resolve, reject) => {
+    const options = {
+      hostname: rainforestConfig.host,
+      path: path,
+      method: 'GET',
+      headers: {
+        'X-RapidAPI-Key': rainforestConfig.apiKey,
+        'X-RapidAPI-Host': rainforestConfig.host,
+        'User-Agent': 'RainforestFix/1.0',
+        'Accept': 'application/json',
+      },
+      timeout: rainforestConfig.timeoutMs,
+    };
 
-// Wrap with retry logic and circuit breaker
-const httpClient = withCircuitBreaker(
-  withLogging(
-    withRetries(baseClient, {
-      retries: rainforestConfig.retries,
-      baseDelayMs: 200,
-      factor: 2,
-    }),
-    {
-      logHeaders: false,
-      redactHeaders: ['x-rapidapi-key', 'authorization'],
-    }
-  ),
-  rainforestConfig.host
-);
+    const req = https.request(options, (res) => {
+      let data = '';
+
+      res.on('data', (chunk) => {
+        data += chunk;
+      });
+
+      res.on('end', () => {
+        try {
+          const parsedData = JSON.parse(data);
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            data: parsedData,
+          });
+        } catch (parseError) {
+          logger.error(
+            {
+              service: 'amazon-rainforest',
+              error: parseError.message,
+              rawBodyLength: data.length,
+              rawBodyPreview: data.substring(0, 200),
+            },
+            'rainforest:parse-error'
+          );
+          reject(new Error(`Rainforest API invalid JSON: ${parseError.message}`));
+        }
+      });
+    });
+
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error(`Request timeout after ${rainforestConfig.timeoutMs}ms`));
+    });
+
+    req.on('error', (error) => {
+      reject(error);
+    });
+
+    req.end();
+  });
+}
 
 /**
  * Create telemetry metadata
@@ -301,15 +349,15 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       );
     }
 
-    // Build query parameters for Rainforest API
+    // Build query parameters for Rainforest API (correct v2 parameters)
     const queryParams = new URLSearchParams();
-    queryParams.set('query', normalizedCleanSearch);
-    queryParams.set('amazon_domain', rainforestConfig.amazonDomain);
-    queryParams.set('language', rainforestConfig.language);
-    queryParams.set('page', String(page));
-    queryParams.set('country', rainforestConfig.deliveryCountry);
+    queryParams.set('type', 'search');  // Required: request type
+    queryParams.set('amazon_domain', rainforestConfig.amazonDomain);  // e.g., amazon.com
+    queryParams.set('search_term', normalizedCleanSearch);  // Correct parameter name
+    queryParams.set('page', String(page));  // Page number
+    // Note: language and country are optional parameters for filtering/localization
 
-    const url = `/search?${queryParams.toString()}`;
+    const url = `/request?${queryParams.toString()}`;  // Correct endpoint
 
     // Debug logging before request (MARKET_DEBUG=true)
     if (config.features.marketDebug) {
@@ -343,48 +391,12 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       'rainforest:search:start'
     );
 
-    // Make API request
-    const response = await httpClient.get(url, {
-      headers: {
-        'x-rapidapi-key': rainforestConfig.apiKey,
-        'x-rapidapi-host': rainforestConfig.host,
-      },
-    });
+    // Make API request using native HTTPS (avoids RapidAPI gateway transformation issues)
+    const response = await makeRainforestRequest(url);
+    const rawData = response.data;
 
-    // Parse response
-    let rawData;
-    try {
-      const contentType = response.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        rawData = await response.json();
-      } else {
-        const text = await response.text();
-        rawData = JSON.parse(text);
-      }
-    } catch (parseError) {
-      logger.error(
-        {
-          service: 'amazon-rainforest',
-          error: parseError.message,
-          status: response.status,
-        },
-        'rainforest:parse-error'
-      );
-
-      throw new AppError(
-        'UPSTREAM_ERROR',
-        502,
-        'Rainforest API response invalid',
-        {
-          service: 'amazon-rainforest',
-          reason: 'json_parse_error',
-          error: parseError.message,
-        }
-      );
-    }
-
-    // Debug logging for error responses
-    if (response.status >= 400 && config.features.marketDebug) {
+    // Enhanced error logging for all error responses
+    if (response.status >= 400) {
       const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
 
       let hint = 'Check API status and request parameters';
@@ -393,21 +405,24 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
           '403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch.';
       } else if (response.status === 404) {
         hint = 'Wrong path — check Rainforest API endpoint';
+      } else if (response.status === 502) {
+        hint = '502 Bad Gateway: RapidAPI proxy issue or timeout. Check subscription limits and API status.';
       }
+
+      // Always log error responses to console for debugging
+      console.error('Rainforest error:', response.status, rawData);
 
       logger.error(
         {
           provider: 'amazon-rainforest',
           status: response.status,
+          responseData: rawData,
           responseTopLevelKeys: responseKeys,
           hint: hint,
         },
-        '[DEBUG] Rainforest API error response'
+        '[ERROR] Rainforest API error response'
       );
-    }
 
-    // Handle error responses
-    if (response.status >= 400) {
       throw new AppError(
         'UPSTREAM_ERROR',
         response.status >= 500 ? 502 : 400,
@@ -416,6 +431,7 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
           service: 'amazon-rainforest',
           status: response.status,
           reason: response.status >= 500 ? 'server_error' : 'client_error',
+          responseData: rawData,
         }
       );
     }
@@ -473,6 +489,12 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       'rainforest:search:success'
     );
 
+    // Console log for successful requests (easier debugging)
+    const latencyMs = Date.now() - startTime;
+    console.log(
+      `[AMAZON-RAINFOREST] Request succeeded (items: ${items.length}, latency: ${latencyMs}ms)`
+    );
+
     return {
       status: response.status,
       raw: rawData,
@@ -482,11 +504,16 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
   } catch (error) {
     const telemetry = createTelemetry({ cleanSearch, country, page }, startTime);
 
+    // Enhanced error logging with response details
+    console.error('Rainforest error:', error.response?.status, error.response?.data || error.message);
+
     logger.error(
       {
         service: 'amazon-rainforest',
         error: error.message,
         code: error.code,
+        responseStatus: error.response?.status,
+        responseData: error.response?.data,
         ...telemetry,
       },
       'rainforest:search:error'
@@ -508,6 +535,7 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       throw new AppError('UPSTREAM_ERROR', 503, 'Rainforest API request timeout', {
         service: 'amazon-rainforest',
         reason: 'timeout',
+        timeoutMs: rainforestConfig.timeoutMs,
       });
     }
 
@@ -516,6 +544,7 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       service: 'amazon-rainforest',
       reason: 'network_error',
       message: error.message,
+      responseStatus: error.response?.status,
     });
   }
 }
@@ -580,14 +609,14 @@ async function health() {
   }
 
   try {
-    // Make lightweight test request
+    // Make lightweight test request using correct endpoint
     const queryParams = new URLSearchParams();
-    queryParams.set('query', 'test');
+    queryParams.set('type', 'search');  // Required parameter
+    queryParams.set('search_term', 'test');  // Correct parameter name
     queryParams.set('amazon_domain', rainforestConfig.amazonDomain);
-    queryParams.set('language', rainforestConfig.language);
     queryParams.set('page', '1');
 
-    const response = await httpClient.get(`/search?${queryParams.toString()}`);
+    const response = await makeRainforestRequest(`/request?${queryParams.toString()}`);
     const latency = Date.now() - startTime;
 
     const status = response.status >= 200 && response.status < 400 ? 'ok' : 'error';

@@ -22,7 +22,7 @@ function createHttpClient(options = {}) {
   const { timeoutMs = 10000, headers = {}, baseURL = '' } = options;
 
   const defaultHeaders = {
-    'User-Agent': 'auto-backend/1.0',
+    'User-Agent': 'Mozilla/5.0 (compatible; AutoBackend/1.0)',
     'Accept': 'application/json',
     ...headers
   };

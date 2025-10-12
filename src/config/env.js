@@ -233,9 +233,15 @@ const config = {
 };
 
 // Disable providers without API keys (graceful degradation)
-if (!config.amazon.apiKey) {
+// Check for Rainforest API key (new integration) first
+const rainforestKey = process.env.RAINFOREST_API_KEY;
+if (rainforestKey) {
+  config.amazon.apiKey = rainforestKey;
+  config.amazon.enabled = bool(process.env.MARKET_AMAZON_ENABLED, true);
+  console.log('[CONFIG] Amazon service enabled with Rainforest API key');
+} else if (!config.amazon.apiKey) {
   config.amazon.enabled = false;
-  console.warn('MARKET_AMAZON_API_KEY not set - Amazon service disabled');
+  console.warn('Neither RAINFOREST_API_KEY nor MARKET_AMAZON_API_KEY set - Amazon service disabled');
 }
 
 if (!config.ebay.apiKey) {

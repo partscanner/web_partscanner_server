@@ -91,13 +91,16 @@ console.log('[MIGRATION] Legacy provider endpoints return 410 Gone (use POST /ap
 console.log('----------------------------------------------------------------');
 
 // Environment configuration validation (for debugging)
+// console.log('[ENV] AMAZON_RAPIDAPI_HOST present?', Boolean(process.env.AMAZON_RAPIDAPI_HOST));
+// console.log('[ENV] AMAZON_RAPIDAPI_HOST:', process.env.AMAZON_RAPIDAPI_HOST || '(default: real-time-amazon-data.p.rapidapi.com)');
+// console.log('[ENV] AMAZON_RAPIDAPI_BASE_URL:', process.env.AMAZON_RAPIDAPI_BASE_URL || '(default: https://real-time-amazon-data.p.rapidapi.com)');
+// console.log('----------------------------------------------------------------');
+// console.log('[ENV] EBAY_RAPIDAPI_HOST present?', Boolean(process.env.EBAY_RAPIDAPI_HOST));
+// console.log('[ENV] EBAY_RAPIDAPI_HOST:', process.env.EBAY_RAPIDAPI_HOST || '(default: ebay-data-scraper.p.rapidapi.com)');
+// console.log('[ENV] EBAY_RAPIDAPI_BASE_URL:', process.env.EBAY_RAPIDAPI_BASE_URL || '(default: https://ebay-data-scraper.p.rapidapi.com)');
 console.log('[ENV] AMAZON_RAPIDAPI_HOST present?', Boolean(process.env.AMAZON_RAPIDAPI_HOST));
-console.log('[ENV] AMAZON_RAPIDAPI_HOST:', process.env.AMAZON_RAPIDAPI_HOST || '(default: real-time-amazon-data.p.rapidapi.com)');
-console.log('[ENV] AMAZON_RAPIDAPI_BASE_URL:', process.env.AMAZON_RAPIDAPI_BASE_URL || '(default: https://real-time-amazon-data.p.rapidapi.com)');
-console.log('----------------------------------------------------------------');
-console.log('[ENV] EBAY_RAPIDAPI_HOST present?', Boolean(process.env.EBAY_RAPIDAPI_HOST));
-console.log('[ENV] EBAY_RAPIDAPI_HOST:', process.env.EBAY_RAPIDAPI_HOST || '(default: ebay-data-scraper.p.rapidapi.com)');
-console.log('[ENV] EBAY_RAPIDAPI_BASE_URL:', process.env.EBAY_RAPIDAPI_BASE_URL || '(default: https://ebay-data-scraper.p.rapidapi.com)');
+console.log('[ENV] AMAZON_RAPIDAPI_HOST:', process.env.AMAZON_RAPIDAPI_HOST || '(default: rainforest2.p.rapidapi.com)');
+console.log('[ENV] AMAZON_RAPIDAPI_BASE_URL:', process.env.AMAZON_RAPIDAPI_BASE_URL || '(default: https://rainforest2.p.rapidapi.com)');
 console.log('----------------------------------------------------------------');
 console.log('[ENV] TEMU_RAPIDAPI_HOST present?', Boolean(process.env.TEMU_RAPIDAPI_HOST));
 console.log('[ENV] TEMU_RAPIDAPI_HOST:', process.env.TEMU_RAPIDAPI_HOST || '(default: temu.p.rapidapi.com)');
