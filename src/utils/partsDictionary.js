@@ -301,7 +301,7 @@ function getAllHebrewKeys() {
   return Object.keys(HE_EN_DICTIONARY);
 }
 
-module.exports = {
+export {
   HE_EN_DICTIONARY,
   translateFromDict,
   isInDictionary,

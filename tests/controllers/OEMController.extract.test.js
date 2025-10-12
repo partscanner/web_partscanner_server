@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests the OEM controller which is not part of the new architecture.
 /**
  * OEM Controller - Extract Method Tests
  * Tests for OpenAI Manager integration and flag behavior

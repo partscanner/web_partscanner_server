@@ -1,34 +1,49 @@
 {
   "name": "auto-backend",
   "version": "1.0.0",
+  "type": "module",
   "main": "src/server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "test": "jest --runInBand",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
     "test:e2e": "jest --runInBand tests/e2e/",
     "test:ebay": "jest tests/ebay --runInBand",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "smoke:cleanSearch": "node scripts/smoke-cleanSearch.js",
     "test:vin-privacy": "node scripts/test-vin-privacy.js",
-    "diag:ebay": "node scripts/ebay-diagnose.js --query='iphone' --limit=50 --page=1"
+    "diag:ebay": "node scripts/ebay-diagnose.js --query='iphone' --limit=50 --page=1",
+    "lint": "eslint src/**/*.js",
+    "lint:fix": "eslint src/**/*.js --fix",
+    "format": "prettier --write src/**/*.js",
+    "format:check": "prettier --check src/**/*.js",
+    "guard:openai-scan": "node scripts/guard-openai-scan.cjs",
+    "guard:layers": "node scripts/guard-layers.cjs",
+    "guard:all": "npm run guard:openai-scan && npm run guard:layers",
+    "precommit": "npm run lint && npm run guard:all"
   },
   "dependencies": {
+    "@google-cloud/translate": "^9.2.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "helmet": "^7.1.0",
     "morgan": "^1.10.0",
     "node-fetch": "^2.6.9",
-    "openai": "^5.20.2",
     "pino": "^9.10.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "eslint": "^9.37.0",
+    "eslint-plugin-import": "^2.32.0",
     "jest": "^29.7.0",
     "nock": "^14.0.10",
     "nodemon": "^3.0.2",
+    "prettier": "^3.6.2",
     "supertest": "^7.1.4"
   }
 }

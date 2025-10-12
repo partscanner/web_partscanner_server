@@ -1,0 +1,69 @@
+path,layer,status,openai_ref,affects_active_flow,esm,notes
+src/routes/gov.routes.js,route,active,false,true,false,Gov endpoint - fully compliant
+src/routes/marketplaces.routes.js,route,active,false,true,false,Marketplaces endpoint - fully compliant
+src/routes/oem.routes.js,route,deprecated,true,false,false,OEM endpoint - marked deprecated Phase 2
+src/routes/debug.routes.js,route,active,false,false,false,Debug endpoints - not production critical
+src/controllers/GovController.js,controller,active,false,true,false,Thin orchestration - no OpenAI imports
+src/controllers/MarketplacesController.js,controller,active,true,true,false,Uses legacy cleanSearchBuilder (LEGACY OpenAI path)
+src/controllers/OEMController.js,controller,deprecated,true,false,false,OEM controller - marked deprecated Phase 2
+src/managers/MarketplacesManager.js,manager,active,false,true,false,Business orchestration - no OpenAI imports
+src/managers/OpenAIManager.js,manager,deprecated,true,false,false,OpenAI manager - marked deprecated Phase 2
+src/managers/prompts/cleanSearch.system.prompt.txt,manager,deprecated,true,false,false,OpenAI system prompt - deprecated
+src/managers/prompts/oem.system.prompt.txt,manager,deprecated,true,false,false,OpenAI system prompt - deprecated
+src/managers/prompts/oemUserBuilder.js,manager,deprecated,true,false,false,OpenAI prompt builder - deprecated
+src/services/GovService.js,service,active,false,true,false,GOV IL API - I/O only
+src/services/AmazonService.js,service,active,false,true,false,Amazon RapidAPI - I/O only
+src/services/EbayService.js,service,active,false,true,false,eBay RapidAPI - I/O only
+src/services/MadeInChinaService.js,service,active,false,true,false,Made-in-China API - I/O only
+src/services/AliExpressService.js,service,active,false,false,false,AliExpress API - disabled by config
+src/services/TemuService.js,service,active,false,false,false,Temu API - disabled by config
+src/services/GoogleTranslatorService.js,service,active,false,false,false,Google Translate stub - Phase 08 implementation
+src/services/PartsCatalogsService.js,service,active,false,false,false,Parts catalog integration
+src/integrations/OpenAIService.js,service,deprecated,true,true,false,OpenAI SDK wrapper - LEGACY (via translatePart)
+src/prompts/cleanSearchPrompt.js,util,deprecated,true,false,false,OpenAI prompts - marked deprecated Phase 2
+src/prompts/oemPrompt.js,util,deprecated,true,false,false,OpenAI prompts - marked deprecated Phase 2
+src/prompts/resultVettingPrompt.js,util,deprecated,true,false,false,OpenAI prompts - marked deprecated Phase 2
+src/utils/lang.js,util,active,false,true,false,Language detection - isEnglish() added Phase 3
+src/utils/cleanSearch.js,util,active,true,false,false,Canonical cleanSearch builder - buildCleanSearch() added Phase 3 (OpenAI refs in comments only)
+src/utils/cleanSearchBuilder.js,util,active,true,true,false,LEGACY cleanSearch builder - uses OpenAI via translatePart - REPLACE PHASE 08
+src/utils/translatePart.js,util,active,true,true,false,LEGACY Hebrew translation via OpenAI - REPLACE PHASE 08
+src/utils/openaiAdapter.js,util,deprecated,true,false,false,Commented out adapter - marked deprecated Phase 2
+src/utils/aiJson.js,util,deprecated,true,false,false,AI JSON parsing - marked deprecated Phase 2
+src/utils/hebrew.js,util,active,false,true,false,Hebrew text utilities - no OpenAI dependency
+src/utils/logger.js,util,active,false,true,false,Logging utility - no OpenAI dependency
+src/utils/normalizeMakeModel.js,util,active,false,true,false,Maker/model normalization - no OpenAI dependency
+src/utils/partsDictionary.js,util,active,false,true,false,Hebrew parts dictionary - no OpenAI dependency
+src/utils/cache.js,util,active,false,false,false,Generic cache utility
+src/utils/price.js,util,active,false,false,false,Price formatting utility
+src/utils/circuitBreaker.js,util,active,false,false,false,Circuit breaker utility
+src/utils/oemParser.js,util,active,false,false,false,OEM parsing utility
+src/utils/http.js,util,active,false,false,false,HTTP utility functions
+src/schemas/gov.schema.js,schema,active,false,true,false,Gov endpoint validation schema
+src/schemas/marketplaces.schema.js,schema,active,false,true,false,Marketplaces endpoint validation schema
+src/schemas/oem.schema.js,schema,deprecated,false,false,false,OEM endpoint validation schema
+src/schemas/oem.ai.schema.js,schema,deprecated,true,false,false,OpenAI OEM response schema - marked deprecated Phase 2
+src/schemas/vetting.ai.schema.js,schema,deprecated,true,false,false,OpenAI vetting response schema - marked deprecated Phase 2
+src/schemas/amazon.schema.js,schema,active,false,true,false,Amazon service schema
+src/schemas/ebay.schema.js,schema,active,false,true,false,eBay service schema
+src/schemas/madeinchina.schema.js,schema,active,false,true,false,Made-in-China service schema
+src/schemas/aliexpress.schema.js,schema,active,false,false,false,AliExpress service schema (disabled)
+src/schemas/temu.schema.js,schema,active,false,false,false,Temu service schema (disabled)
+src/config/env.js,config,active,true,true,false,Centralized config - OpenAI section marked deprecated Phase 2
+src/config/gov.config.js,config,active,false,false,false,Gov API configuration
+src/config/partsCatalogs.config.js,config,active,false,false,false,Parts catalogs configuration
+src/config/flags.config.js,config,active,true,false,false,Feature flags - includes OEM flags (deprecated)
+src/clients/gov.client.js,client,active,false,true,false,GOV IL API HTTP client
+src/clients/partsCatalogs.client.js,client,active,false,false,false,Parts catalogs HTTP client
+src/middlewares/requestLogger.js,middleware,active,false,true,false,Request logging middleware
+src/middlewares/requestId.js,middleware,active,false,true,false,Request ID generation middleware
+src/middlewares/validation.js,middleware,active,false,true,false,Schema validation middleware
+src/middlewares/errorHandler.js,middleware,active,false,true,false,Error handling middleware
+src/errors/AppError.js,error,active,false,true,false,Custom error class
+src/constants/oemSearcher.js,constant,active,false,false,true,OEM searcher constants (has ES import syntax)
+src/constants/schemas.js,constant,active,false,false,true,Schema constants (has ES import syntax)
+src/constants/listingsVerifier.js,constant,active,false,false,false,Listings verifier constants
+src/lib/http.js,lib,active,false,false,true,HTTP library (has ES import syntax)
+src/utils/inputBuilders.js,util,active,false,false,true,Input builders (has ES import syntax)
+app.js,entry,active,false,true,false,Express app configuration
+src/server.js,entry,active,false,true,false,Server entry point
+

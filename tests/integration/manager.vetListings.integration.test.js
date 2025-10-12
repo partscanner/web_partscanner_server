@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI/OEM functionality which is not part of the new architecture.
 /**
  * OpenAI Manager - Stage 2 vetListings Integration Tests
  * Tests OpenAIManager.vetListings with mocked OpenAIService transport

@@ -9,7 +9,7 @@
  * Used by: Services (AmazonService, EbayService, TemuService, GOV)
  */
 
-const { logger } = require('./logger');
+import { logger } from './logger.js';
 
 /**
  * Create HTTP client with default configuration
@@ -22,7 +22,7 @@ function createHttpClient(options = {}) {
   const { timeoutMs = 10000, headers = {}, baseURL = '' } = options;
 
   const defaultHeaders = {
-    'User-Agent': 'auto-backend/1.0',
+    'User-Agent': 'Mozilla/5.0 (compatible; AutoBackend/1.0)',
     'Accept': 'application/json',
     ...headers
   };
@@ -309,7 +309,7 @@ function withLogging(client, options = {}) {
   };
 }
 
-module.exports = {
+export {
   createHttpClient,
   withRetries,
   withLogging

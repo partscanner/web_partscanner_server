@@ -32,7 +32,8 @@ const EbaySearchSchema = z.object({
 
   oemNumbers: z
     .array(
-      z.string()
+      z
+        .string()
         .regex(
           /^[A-Za-z0-9\s\-]{5,20}$/,
           'OEM number must be 5-20 alphanumeric characters with optional spaces/dashes'
@@ -46,8 +47,7 @@ const EbaySearchSchema = z.object({
     .default('US')
     .transform(val => val.toUpperCase()),
 
-  page: z
-    .coerce
+  page: z.coerce
     .number()
     .int('Page must be an integer')
     .min(1, 'Page must be at least 1')
@@ -61,7 +61,7 @@ const EbaySearchSchema = z.object({
     .min(1, 'Make must not be empty if provided')
     .max(50, 'Make must be less than 50 characters')
     .optional()
-    .transform(val => val?.length ? val : undefined),
+    .transform(val => (val?.length ? val : undefined)),
 
   model: z
     .string()
@@ -69,10 +69,9 @@ const EbaySearchSchema = z.object({
     .min(1, 'Model must not be empty if provided')
     .max(50, 'Model must be less than 50 characters')
     .optional()
-    .transform(val => val?.length ? val : undefined),
+    .transform(val => (val?.length ? val : undefined)),
 
-  year: z
-    .coerce
+  year: z.coerce
     .number()
     .int('Year must be an integer')
     .min(1990, 'Year must be 1990 or later')
@@ -86,7 +85,7 @@ const EbaySearchSchema = z.object({
     .min(1, 'Engine specification cannot be empty if provided')
     .max(100, 'Engine specification must be less than 100 characters')
     .optional()
-    .transform(val => val?.length ? val : undefined),
+    .transform(val => (val?.length ? val : undefined)),
 
   // VIN is NOT accepted by marketplace endpoints for privacy protection
   // vin field removed - marketplace endpoints should never receive VIN data
@@ -99,16 +98,13 @@ const EbaySearchSchema = z.object({
  * Constraints: itemId minLength 5, country enum
  */
 const EbayDetailsSchema = z.object({
-  itemId: z
-    .string()
-    .trim()
-    .min(5, 'eBay item ID must be at least 5 characters'),
+  itemId: z.string().trim().min(5, 'eBay item ID must be at least 5 characters'),
 
   country: z
     .string()
     .trim()
     .default('US')
-    .transform(val => val.toUpperCase())
+    .transform(val => val.toUpperCase()),
 });
 
 // TODO Phase 5: Consider shared marketplace schema
@@ -116,7 +112,7 @@ const EbayDetailsSchema = z.object({
 // const { MarketplaceSearchSchema } = require('./marketplace.schema');
 // const EbaySearchSchema = MarketplaceSearchSchema.extend({ /* eBay-specific fields */ });
 
-module.exports = {
+export {
   EbaySearchSchema,
-  EbayDetailsSchema
+  EbayDetailsSchema,
 };

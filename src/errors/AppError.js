@@ -28,13 +28,13 @@ class AppError extends Error {
    */
   constructor(code, status, message, details = null) {
     super(message);
-    
+
     this.name = 'AppError';
     this.code = code;
     this.status = status;
     this.details = details;
     this.timestamp = new Date().toISOString();
-    
+
     // Capture stack trace
     if (Error.captureStackTrace) {
       Error.captureStackTrace(this, AppError);
@@ -51,12 +51,10 @@ class AppError extends Error {
         code: this.code,
         message: this.message,
         details: this.details,
-        timestamp: this.timestamp
-      }
+        timestamp: this.timestamp,
+      },
     };
   }
 }
 
-module.exports = {
-  AppError
-};
+export { AppError };

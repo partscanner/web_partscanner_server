@@ -1,3 +1,5 @@
+// DEPRECATED: slated for removal by Phase 10 — superseded by tools/BackendArchitecture.md
+// This test file tests OpenAI functionality which is not part of the new architecture.
 /**
  * OpenAI Manager - Stage 1 (resolveOEM) Stub Tests
  * Tests deterministic behavior in mock/disabled modes

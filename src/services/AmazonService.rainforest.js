@@ -1,0 +1,751 @@
+// =============================
+// NEW SERVICE FILE (Rainforest API)
+// Created for API migration - Phase 2
+// Implemented for production - Phase 3
+// Target: Amazon Rainforest API (more reliable than RapidAPI)
+// =============================
+
+/**
+ * Amazon Service - Rainforest API Integration
+ * 
+ * Responsibilities:
+ * - Perform IO to Amazon Rainforest API
+ * - Accept prepared cleanSearch from Controllers/Managers
+ * - Return standardized response format matching legacy service contract
+ * - Handle localization for Israel (ILS currency, Hebrew support)
+ * - Translate product titles to Hebrew
+ * 
+ * Architecture: Services (IO execution only)
+ * Dependencies: utils/http, config/env, GoogleTranslatorService
+ * Used by: MarketplacesManager
+ * 
+ * @module services/AmazonService.rainforest
+ */
+
+import https from 'https';
+import { AppError } from '../errors/AppError.js';
+import { logger } from '../utils/logger.js';
+import { config, maskKey } from '../config/env.js';
+import { convertUSDtoILS } from '../utils/currency.js';
+import { translateToHebrew } from '../utils/translation.js';
+import { normalizeAmazonProduct } from '../utils/normalizeProduct.js';
+import { createTelemetry } from '../utils/telemetry.js';
+
+// Rainforest API configuration from environment
+const rainforestConfig = {
+  enabled: config.amazon.enabled, // Use same enable flag as Amazon
+  apiKey: process.env.RAINFOREST_API_KEY || '',
+  host: 'rainforest2.p.rapidapi.com',  // Correct RapidAPI host
+  baseUrl: 'https://rainforest2.p.rapidapi.com',  // Correct base URL
+  amazonDomain: process.env.AMAZON_DOMAIN || 'amazon.com',
+  language: process.env.AMAZON_LANGUAGE || 'en_US',
+  deliveryCountry: process.env.AMAZON_DELIVERY_COUNTRY || 'IL',
+  customerLocation: process.env.CUSTOMER_LOCATION || 'Israel',
+  currency: process.env.CURRENCY || 'ILS',
+  timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for RapidAPI
+  retries: Number(process.env.AMAZON_RETRIES) || 2,
+  // Phase 6B: Shipping filter
+  filterShipIsrael: process.env.FILTER_SHIP_ISRAEL === 'true',
+  // Diagnostic: Full raw product inspection (temporary)
+  debugShippingAnalysis: process.env.DEBUG_SHIPPING_ANALYSIS === 'true',
+  // Zipcode localization (optional)
+  customerZipcode: process.env.RAINFOREST_CUSTOMER_ZIPCODE || null,
+};
+
+// One-time startup logging (always show when enabled)
+if (rainforestConfig.enabled && rainforestConfig.apiKey) {
+  const maskedKey = maskKey(rainforestConfig.apiKey);
+  console.log(
+    `[AMAZON-RAINFOREST] Ready – using host ${rainforestConfig.host} (timeout: ${rainforestConfig.timeoutMs}ms)`
+  );
+  console.log(
+    `[AMAZON-RAINFOREST] API key: ${maskedKey}`
+  );
+  console.log(
+    `[AMAZON-RAINFOREST] Phase 6B – Israel shipping filter: ${rainforestConfig.filterShipIsrael ? 'ENABLED' : 'DISABLED'}`
+  );
+  
+  // Zipcode localization status
+  if (rainforestConfig.customerZipcode) {
+    console.log(
+      `[AMAZON-RAINFOREST] 📍 Zipcode localization: ENABLED (zipcode = ${rainforestConfig.customerZipcode})`
+    );
+  } else {
+    console.log(
+      `[AMAZON-RAINFOREST] 📍 Zipcode localization: DISABLED (no RAINFOREST_CUSTOMER_ZIPCODE set)`
+    );
+  }
+  
+  if (rainforestConfig.debugShippingAnalysis) {
+    console.log('-------------------------------- +++++++++++++++++++++++++++++++++++');
+    console.log(
+      `[AMAZON-RAINFOREST] 🔍 DIAGNOSTIC MODE – Full raw product inspection ENABLED (DEBUG_SHIPPING_ANALYSIS=true)`
+    );
+    console.log('-------------------------------- +++++++++++++++++++++++++++++++++++');
+  }
+}
+
+// Detailed configuration logging (debug mode only)
+if (config.features.marketDebug) {
+  logger.info(
+    {
+      provider: 'amazon-rainforest',
+      enabled: rainforestConfig.enabled,
+      host: rainforestConfig.host,
+      baseUrl: rainforestConfig.baseUrl,
+      apiKeyLast4: maskKey(rainforestConfig.apiKey),
+      amazonDomain: rainforestConfig.amazonDomain,
+      language: rainforestConfig.language,
+      deliveryCountry: rainforestConfig.deliveryCountry,
+      currency: rainforestConfig.currency,
+      timeoutMs: rainforestConfig.timeoutMs,
+      retries: rainforestConfig.retries,
+    },
+    '[AMAZON-RAINFOREST] Service initialized with configuration'
+  );
+}
+
+// Phase 6: Currency conversion and translation moved to utility modules
+// - convertUSDtoILS from '../utils/currency.js'
+// - translateToHebrew from '../utils/translation.js'
+
+/**
+ * Phase 6B: Detect if product ships to Israel based on Rainforest API delivery fields
+ * Analyzes delivery tagline, text, and availability for Israel shipping indicators
+ * 
+ * @param {Object} item - Raw Rainforest product with delivery/availability data
+ * @returns {Object} Shipping detection result
+ */
+function detectIsraelShipping(item) {
+  // Default result structure
+  const result = {
+    shipsToIsrael: false,
+    shippingStatus: 'Unknown or not available',
+    deliveryPhrase: null,
+  };
+
+  if (!item || typeof item !== 'object') {
+    return result;
+  }
+
+  // Extract delivery and availability text fields
+  const deliveryTagline = item.delivery?.tagline || '';
+  const deliveryText = item.delivery?.text || '';
+  const availabilityRaw = item.availability?.raw || '';
+  const availabilityType = item.availability?.type || '';
+  
+  // Combine all relevant text for analysis
+  const combinedText = [
+    deliveryTagline,
+    deliveryText,
+    availabilityRaw,
+    availabilityType,
+  ].join(' ').toLowerCase();
+
+  // Store the most relevant delivery phrase for display
+  result.deliveryPhrase = deliveryTagline || deliveryText || availabilityRaw || null;
+
+  // Detection logic: case-insensitive match for "israel"
+  if (combinedText.includes('israel')) {
+    result.shipsToIsrael = true;
+    result.shippingStatus = 'Ships to Israel';
+    
+    logger.debug(
+      {
+        service: 'amazon-rainforest',
+        asin: item.asin,
+        detected: 'israel_shipping_confirmed',
+        phrase: result.deliveryPhrase?.substring(0, 100),
+      },
+      'shipping:israel:detected'
+    );
+  } else if (deliveryTagline || deliveryText) {
+    // Has delivery info but doesn't mention Israel
+    result.shippingStatus = 'Delivery available (Israel not mentioned)';
+    
+    logger.debug(
+      {
+        service: 'amazon-rainforest',
+        asin: item.asin,
+        detected: 'delivery_info_present_no_israel',
+        phrase: result.deliveryPhrase?.substring(0, 100),
+      },
+      'shipping:no-israel-mention'
+    );
+  }
+
+  return result;
+}
+
+/**
+ * Normalize and translate Rainforest product item
+ * Phase 6: Uses utility modules for normalization and translation
+ * Phase 6B: Adds shipping-to-Israel detection
+ * 
+ * @param {Object} item - Raw Rainforest product
+ * @returns {Promise<Object>} Normalized product with Hebrew translation and shipping info
+ */
+async function normalizeRainforestItem(item) {
+  if (!item || typeof item !== 'object') {
+    return null;
+  }
+
+  try {
+    // Translate title to Hebrew first (utility handles fallback)
+    const title = item.title || '';
+    const titleHebrew = title ? await translateToHebrew(title) : '';
+
+    // Phase 6B: Detect shipping to Israel
+    const shippingInfo = detectIsraelShipping(item);
+
+    // Use normalizeProduct utility for standardization
+    const normalizedProduct = normalizeAmazonProduct(item, {
+      titleHebrew,
+      deliveryCountry: rainforestConfig.deliveryCountry,
+    });
+
+    // Add shipping detection fields (Phase 6B)
+    if (normalizedProduct) {
+      normalizedProduct.shipsToIsrael = shippingInfo.shipsToIsrael;
+      normalizedProduct.shippingStatus = shippingInfo.shippingStatus;
+      normalizedProduct.deliveryPhrase = shippingInfo.deliveryPhrase;
+    }
+
+    return normalizedProduct;
+  } catch (error) {
+    logger.warn(
+      {
+        service: 'amazon-rainforest',
+        error: error.message,
+        asin: item?.asin,
+      },
+      'rainforest:normalize-item:error'
+    );
+    return null;
+  }
+}
+
+/**
+ * Make a native HTTPS request to Rainforest API
+ * This replaces Axios to avoid RapidAPI gateway transformation issues
+ * 
+ * @param {string} path - Request path with query parameters
+ * @returns {Promise<{status: number, data: any}>}
+ */
+function makeRainforestRequest(path) {
+  return new Promise((resolve, reject) => {
+    const options = {
+      hostname: rainforestConfig.host,
+      path: path,
+      method: 'GET',
+      headers: {
+        'X-RapidAPI-Key': rainforestConfig.apiKey,
+        'X-RapidAPI-Host': rainforestConfig.host,
+        'User-Agent': 'RainforestFix/1.0',
+        'Accept': 'application/json',
+      },
+      timeout: rainforestConfig.timeoutMs,
+    };
+
+    const req = https.request(options, (res) => {
+      let data = '';
+
+      res.on('data', (chunk) => {
+        data += chunk;
+      });
+
+      res.on('end', () => {
+        try {
+          const parsedData = JSON.parse(data);
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            data: parsedData,
+          });
+        } catch (parseError) {
+          logger.error(
+            {
+              service: 'amazon-rainforest',
+              error: parseError.message,
+              rawBodyLength: data.length,
+              rawBodyPreview: data.substring(0, 200),
+            },
+            'rainforest:parse-error'
+          );
+          reject(new Error(`Rainforest API invalid JSON: ${parseError.message}`));
+        }
+      });
+    });
+
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error(`Request timeout after ${rainforestConfig.timeoutMs}ms`));
+    });
+
+    req.on('error', (error) => {
+      reject(error);
+    });
+
+    req.end();
+  });
+}
+
+// Phase 6: Telemetry creation moved to utility module
+// Uses createTelemetry from '../utils/telemetry.js'
+// Helper wrapper to maintain backward compatibility
+function createServiceTelemetry(params, startTime) {
+  return createTelemetry('rainforest_api', 3, startTime, {
+    cleanSearchLength: params.cleanSearch?.length || 0,
+    country: params.country,
+    page: params.page,
+    customerZipcode: rainforestConfig.customerZipcode || null,
+    usedZipcode: Boolean(rainforestConfig.customerZipcode),
+  });
+}
+
+/**
+ * Search Amazon marketplace via Rainforest API
+ * @param {Object} params - Search parameters
+ * @param {string} params.cleanSearch - Clean search query (required)
+ * @param {string} [params.country='US'] - Country code
+ * @param {number} [params.page=1] - Page number
+ * @param {string} [params.correlationId] - Request correlation ID
+ * @returns {Promise<{status: number, raw: Object, items: Array, telemetry: Object}>}
+ */
+async function search({ cleanSearch, country = 'US', page = 1, correlationId }) {
+  const startTime = Date.now();
+
+  // Log incoming cleanSearch with correlationId
+  if (correlationId) {
+    console.log(`[AMAZON-RAINFOREST][${correlationId}] IN cleanSearch="${cleanSearch}"`);
+  }
+
+  // Check if service is enabled
+  if (!rainforestConfig.enabled) {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Amazon Rainforest API is disabled', {
+      service: 'amazon-rainforest',
+      reason: 'MARKET_AMAZON_ENABLED=false or missing API key',
+    });
+  }
+
+  // Check if API key is configured
+  if (!rainforestConfig.apiKey) {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Rainforest API key not configured', {
+      service: 'amazon-rainforest',
+      reason: 'RAINFOREST_API_KEY environment variable not set',
+    });
+  }
+
+  try {
+    // Normalize cleanSearch to English-only ASCII
+    const normalizedCleanSearch = cleanSearch
+      .replace(/[^\x20-\x7E]/g, ' ') // Replace non-ASCII with spaces
+      .replace(/\s+/g, ' ') // Collapse whitespace
+      .trim();
+
+    if (!normalizedCleanSearch) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        400,
+        'cleanSearch cannot be empty after normalization'
+      );
+    }
+
+    // Build query parameters for Rainforest API (correct v2 parameters)
+    const queryParams = new URLSearchParams();
+    queryParams.set('type', 'search');  // Required: request type
+    queryParams.set('amazon_domain', rainforestConfig.amazonDomain);  // e.g., amazon.com
+    queryParams.set('search_term', normalizedCleanSearch);  // Correct parameter name
+    queryParams.set('page', String(page));  // Page number
+    
+    // Optional: Customer zipcode for localization
+    if (rainforestConfig.customerZipcode) {
+      queryParams.set('customer_zipcode', rainforestConfig.customerZipcode);
+      logger.debug(
+        {
+          service: 'amazon-rainforest',
+          customerZipcode: rainforestConfig.customerZipcode,
+        },
+        'rainforest:zipcode-localization:enabled'
+      );
+    }
+    // Note: language and country are optional parameters for filtering/localization
+
+    const url = `/request?${queryParams.toString()}`;  // Correct endpoint
+
+    // Debug logging before request (MARKET_DEBUG=true)
+    if (config.features.marketDebug) {
+      const fullUrl = `${rainforestConfig.baseUrl}${url}`;
+      logger.info(
+        {
+          provider: 'amazon-rainforest',
+          method: 'GET',
+          fullUrl: fullUrl,
+          'x-rapidapi-host': rainforestConfig.host,
+          apiKeyLast4: maskKey(rainforestConfig.apiKey),
+          params: {
+            query: normalizedCleanSearch,
+            amazon_domain: rainforestConfig.amazonDomain,
+            language: rainforestConfig.language,
+            page: String(page),
+            country: rainforestConfig.deliveryCountry,
+          },
+        },
+        '[DEBUG] Outbound Rainforest API request'
+      );
+    }
+
+    logger.debug(
+      {
+        service: 'amazon-rainforest',
+        cleanSearchLength: cleanSearch.length,
+        country: rainforestConfig.deliveryCountry,
+        page,
+      },
+      'rainforest:search:start'
+    );
+
+    // Make API request using native HTTPS (avoids RapidAPI gateway transformation issues)
+    const response = await makeRainforestRequest(url);
+    const rawData = response.data;
+
+    // Enhanced error logging for all error responses
+    if (response.status >= 400) {
+      const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
+
+      let hint = 'Check API status and request parameters';
+      if (response.status === 403) {
+        hint =
+          '403 often indicates: wrong key, key tied to different RapidAPI app, missing subscription to this API/plan, or host/header mismatch.';
+      } else if (response.status === 404) {
+        hint = 'Wrong path — check Rainforest API endpoint';
+      } else if (response.status === 502) {
+        hint = '502 Bad Gateway: RapidAPI proxy issue or timeout. Check subscription limits and API status.';
+      }
+
+      // Always log error responses to console for debugging
+      console.error('Rainforest error:', response.status, rawData);
+
+      logger.error(
+        {
+          provider: 'amazon-rainforest',
+          status: response.status,
+          responseData: rawData,
+          responseTopLevelKeys: responseKeys,
+          hint: hint,
+        },
+        '[ERROR] Rainforest API error response'
+      );
+
+      throw new AppError(
+        'UPSTREAM_ERROR',
+        response.status >= 500 ? 502 : 400,
+        `Rainforest API returned error: ${response.status}`,
+        {
+          service: 'amazon-rainforest',
+          status: response.status,
+          reason: response.status >= 500 ? 'server_error' : 'client_error',
+          responseData: rawData,
+        }
+      );
+    }
+
+    // Extract items from response
+    let rawItems = [];
+    if (rawData && Array.isArray(rawData.search_results)) {
+      rawItems = rawData.search_results;
+    } else if (Array.isArray(rawData)) {
+      rawItems = rawData;
+    }
+
+    console.log(`[AMAZON-RAINFOREST] URL: ${rainforestConfig.baseUrl}${url}`);
+    console.log(`[AMAZON-RAINFOREST] Raw count: ${rawItems.length}`);
+    if (rawItems.length > 0) {
+      const firstItem = rawItems[0];
+      const title = firstItem.title || 'No title';
+      const asin = firstItem.asin || 'No ASIN';
+      console.log(`[AMAZON-RAINFOREST] First item: "${title}" (ASIN: ${asin})`);
+    }
+
+    // 🔍 DIAGNOSTIC MODE: Full raw product inspection (temporary feature for shipping analysis)
+    if (rainforestConfig.debugShippingAnalysis && rawItems.length > 0) {
+      console.log('\n' + '='.repeat(80));
+      console.log('🔍 [DEBUG][SHIPPING ANALYSIS] Raw Rainforest API Products (Before Normalization)');
+      console.log('='.repeat(80));
+      
+      // Limit to first 5 items to reduce noise
+      const itemsToInspect = rawItems.slice(0, Math.min(5, rawItems.length));
+      
+      itemsToInspect.forEach((item, index) => {
+        console.log(`\n${'─'.repeat(80)}`);
+        console.log(`📦 Raw Product #${index + 1} of ${rawItems.length}`);
+        console.log(`   Title: ${item.title || 'N/A'}`);
+        console.log(`   ASIN: ${item.asin || 'N/A'}`);
+        console.log(`${'─'.repeat(80)}`);
+        console.log(JSON.stringify(item, null, 2));
+        console.log(`${'─'.repeat(80)}\n`);
+      });
+      
+      if (rawItems.length > 5) {
+        console.log(`\n⚠️  Showing first 5 of ${rawItems.length} products. Set limit in code to see more.\n`);
+      }
+      
+      console.log('='.repeat(80));
+      console.log('🔍 [DEBUG][SHIPPING ANALYSIS] End of raw product inspection');
+      console.log('='.repeat(80) + '\n');
+    }
+
+    // Normalize items with Hebrew translation (parallel processing)
+    const normalizedItemsPromises = rawItems.map(item => normalizeRainforestItem(item));
+    const normalizedItems = await Promise.all(normalizedItemsPromises);
+
+    // Filter out null items
+    let items = normalizedItems.filter(item => item !== null);
+
+    // Debug logging for extraction
+    if (config.features.marketDebug) {
+      logger.info(
+        {
+          service: 'amazon-rainforest',
+          debugMode: true,
+          extraction: {
+            rawItemCount: rawItems.length,
+            normalizedItemCount: items.length,
+            firstItemTitle: items[0]?.title || 'no_items',
+            firstItemTitleHebrew: items[0]?.titleHebrew || 'no_translation',
+          },
+        },
+        'rainforest:debug:extraction'
+      );
+    }
+
+    // Phase 6B: Optional filtering by Israel shipping
+    let shippingStats = {
+      totalItems: items.length,
+      shipsToIsrael: items.filter(item => item.shipsToIsrael === true).length,
+      noShippingInfo: items.filter(item => item.shipsToIsrael === false).length,
+    };
+
+    if (rainforestConfig.filterShipIsrael) {
+      const itemsBeforeFilter = items.length;
+      items = items.filter(item => item.shipsToIsrael === true);
+      
+      console.log(
+        `[AMAZON-RAINFOREST] Shipping filter: ${itemsBeforeFilter} items → ${items.length} ship to Israel (${itemsBeforeFilter - items.length} filtered)`
+      );
+
+      logger.info(
+        {
+          service: 'amazon-rainforest',
+          filterEnabled: true,
+          itemsBeforeFilter,
+          itemsAfterFilter: items.length,
+          itemsFiltered: itemsBeforeFilter - items.length,
+        },
+        'shipping:filter:applied'
+      );
+    } else {
+      // Log shipping stats even when filter is disabled
+      console.log(
+        `[AMAZON-RAINFOREST] Shipping stats: ${shippingStats.totalItems} items (${shippingStats.shipsToIsrael} ship to Israel, ${shippingStats.noShippingInfo} unknown)`
+      );
+
+      logger.debug(
+        {
+          service: 'amazon-rainforest',
+          filterEnabled: false,
+          ...shippingStats,
+        },
+        'shipping:stats:no-filter'
+      );
+    }
+
+    const telemetry = createServiceTelemetry({ cleanSearch, country, page }, startTime);
+
+    logger.info(
+      {
+        service: 'amazon-rainforest',
+        status: response.status,
+        itemsFound: items.length,
+        ...telemetry,
+      },
+      'rainforest:search:success'
+    );
+
+    // Console log for successful requests (easier debugging)
+    const latencyMs = Date.now() - startTime;
+    console.log(
+      `[AMAZON-RAINFOREST] Request succeeded (items: ${items.length}, latency: ${latencyMs}ms)`
+    );
+
+    return {
+      status: response.status,
+      raw: rawData,
+      items: items,
+      telemetry: telemetry,
+    };
+  } catch (error) {
+    const telemetry = createServiceTelemetry({ cleanSearch, country, page }, startTime);
+
+    // Enhanced error logging with response details
+    console.error('Rainforest error:', error.response?.status, error.response?.data || error.message);
+
+    logger.error(
+      {
+        service: 'amazon-rainforest',
+        error: error.message,
+        code: error.code,
+        responseStatus: error.response?.status,
+        responseData: error.response?.data,
+        ...telemetry,
+      },
+      'rainforest:search:error'
+    );
+
+    // Map different error types to AppError
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    if (error.code === 'CIRCUIT_BREAKER_OPEN') {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Rainforest API circuit breaker is open', {
+        service: 'amazon-rainforest',
+        reason: 'circuit_breaker_open',
+      });
+    }
+
+    if (error.message.includes('timeout') || error.name === 'AbortError') {
+      throw new AppError('UPSTREAM_ERROR', 503, 'Rainforest API request timeout', {
+        service: 'amazon-rainforest',
+        reason: 'timeout',
+        timeoutMs: rainforestConfig.timeoutMs,
+      });
+    }
+
+    // Generic network/unknown errors
+    throw new AppError('UPSTREAM_ERROR', 503, 'Rainforest API request failed', {
+      service: 'amazon-rainforest',
+      reason: 'network_error',
+      message: error.message,
+      responseStatus: error.response?.status,
+    });
+  }
+}
+
+/**
+ * Get Amazon product details via Rainforest API
+ * @param {Object} params - Detail parameters
+ * @param {string} params.asin - Amazon product identifier (required)
+ * @param {string} [params.country='US'] - Country code
+ * @returns {Promise<{status: number, raw: Object, item: Object, telemetry: Object}>}
+ */
+async function details({ asin, country = 'US' }) {
+  logger.info(
+    {
+      service: 'amazon-rainforest',
+      asin,
+      country,
+    },
+    'rainforest:details:not-implemented'
+  );
+
+  // Phase 3: Details endpoint not yet implemented
+  // Will be added if needed based on usage patterns
+  throw new AppError(
+    'SERVICE_UNAVAILABLE',
+    503,
+    'Rainforest API details endpoint not yet implemented',
+    {
+      service: 'amazon-rainforest',
+      endpoint: 'details',
+      reason: 'not_implemented',
+      hint: 'Details endpoint will be implemented if frontend requires it',
+    }
+  );
+}
+
+/**
+ * Health check Rainforest API connectivity
+ * @returns {Promise<{status: string, latency: number}>}
+ */
+async function health() {
+  const startTime = Date.now();
+
+  if (!rainforestConfig.enabled) {
+    return {
+      status: 'disabled',
+      latency: 0,
+      message: 'Amazon Rainforest API is disabled via configuration',
+      service: 'rainforest_api',
+      phase: 3,
+    };
+  }
+
+  if (!rainforestConfig.apiKey) {
+    return {
+      status: 'unavailable',
+      latency: 0,
+      message: 'Rainforest API key not configured',
+      service: 'rainforest_api',
+      phase: 3,
+    };
+  }
+
+  try {
+    // Make lightweight test request using correct endpoint
+    const queryParams = new URLSearchParams();
+    queryParams.set('type', 'search');  // Required parameter
+    queryParams.set('search_term', 'test');  // Correct parameter name
+    queryParams.set('amazon_domain', rainforestConfig.amazonDomain);
+    queryParams.set('page', '1');
+    
+    // Include customer_zipcode if configured
+    if (rainforestConfig.customerZipcode) {
+      queryParams.set('customer_zipcode', rainforestConfig.customerZipcode);
+    }
+
+    const response = await makeRainforestRequest(`/request?${queryParams.toString()}`);
+    const latency = Date.now() - startTime;
+
+    const status = response.status >= 200 && response.status < 400 ? 'ok' : 'error';
+
+    logger.info(
+      {
+        service: 'amazon-rainforest',
+        status,
+        latency,
+        httpStatus: response.status,
+      },
+      'rainforest:health:check'
+    );
+
+    return {
+      status,
+      latency,
+      httpStatus: response.status,
+      service: 'rainforest_api',
+      phase: 3,
+    };
+  } catch (error) {
+    const latency = Date.now() - startTime;
+
+    logger.error(
+      {
+        service: 'amazon-rainforest',
+        error: error.message,
+        latency,
+      },
+      'rainforest:health:error'
+    );
+
+    return {
+      status: 'unavailable',
+      latency,
+      error: error.message,
+      service: 'rainforest_api',
+      phase: 3,
+    };
+  }
+}
+
+export { search, details, health };

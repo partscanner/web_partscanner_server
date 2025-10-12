@@ -1,0 +1,54 @@
+path,type,reason,notes
+src/managers/OpenAIManager.js,code,OpenAI manager for OEM resolution and vetting,Orchestrates all OpenAI interactions; 2305 lines; imported by OEMController and tests
+src/integrations/OpenAIService.js,code,OpenAI SDK transport layer,Thin wrapper around OpenAI SDK with retries/circuit breaker; 746 lines; used by OpenAIManager
+src/utils/openaiAdapter.js,code,OpenAI translation adapter (commented out),Already partially deprecated; was used for Hebrew translation via OpenAI; 305 lines
+src/prompts/cleanSearchPrompt.js,code,OpenAI prompt builder for cleanSearch,Builds system/user prompts for cleanSearch via OpenAI; 114 lines; used by OpenAIManager
+src/prompts/oemPrompt.js,code,OpenAI prompt builder for OEM extraction,Builds prompts for OEM part number extraction; used by OpenAIManager
+src/prompts/resultVettingPrompt.js,code,OpenAI prompt builder for marketplace vetting,Builds prompts for result quality vetting; used by OpenAIManager
+src/managers/prompts/cleanSearch.system.prompt.txt,code,System prompt text for cleanSearch,Plain text system prompt for OpenAI cleanSearch
+src/managers/prompts/oem.system.prompt.txt,code,System prompt text for OEM extraction,Plain text system prompt for OEM resolution
+src/managers/prompts/oemUserBuilder.js,code,OEM user prompt builder,Builds user prompts for OEM extraction with VIN support
+src/schemas/oem.ai.schema.js,code,Zod schema for OpenAI OEM responses,Validates OpenAI responses for OEM extraction
+src/schemas/vetting.ai.schema.js,code,Zod schema for OpenAI vetting responses,Validates OpenAI responses for marketplace vetting
+src/utils/aiJson.js,code,AI JSON parsing utilities,Safe JSON parsing for OpenAI structured outputs; 100+ lines
+src/controllers/OEMController.js,code,OEM endpoint controller,Depends on OpenAIManager for OEM extraction; entire feature deprecated
+src/routes/oem.routes.js,code,OEM routes,Defines POST /api/oem endpoint; entire feature deprecated
+tests/openai/OpenAIManager.resolveOEM.test.js,test,Unit tests for OEM resolution,Tests OpenAIManager.resolveOEM functionality
+tests/openai/OpenAIManager.vetListings.test.js,test,Unit tests for marketplace vetting,Tests OpenAIManager.vetListings functionality
+tests/openai/OpenAIService.cb.test.js,test,Circuit breaker tests for OpenAI service,Tests circuit breaker behavior
+tests/openai/OpenAIService.retry.test.js,test,Retry logic tests for OpenAI service,Tests retry and backoff behavior
+tests/openai/OpenAIService.transport.test.js,test,Transport layer tests for OpenAI service,Tests OpenAI SDK integration
+tests/managers/OpenAIManager.resolveOEM.stub.test.js,test,Stubbed OEM resolution tests,Tests with mocked dependencies
+tests/managers/OpenAIManager.vetListings.stub.test.js,test,Stubbed vetting tests,Tests with mocked dependencies
+tests/amazon/OpenAIManager.resultVetting.test.js,test,Amazon vetting integration tests,Tests OpenAI vetting for Amazon results
+tests/integration/oem.manager.responsesapi.test.js,test,OEM manager integration tests,Tests OEM resolution with responses API
+tests/integration/oem.prompt.builder.test.js,test,OEM prompt builder tests,Tests prompt generation for OEM extraction
+tests/integration/manager.resolveOEM.integration.test.js,test,OEM resolution integration tests,End-to-end OEM resolution tests
+tests/integration/manager.vetListings.integration.test.js,test,Vetting integration tests,End-to-end vetting tests
+tests/e2e/oem.extract.e2e.test.js,test,OEM extraction e2e tests,Full e2e tests for /api/oem endpoint
+tests/e2e/oem.extract.responsesapi.e2e.test.js,test,OEM extraction e2e with responses API,Tests OEM with responses API enabled
+tests/e2e/oem.optional.e2e.test.js,test,Optional OEM feature tests,Tests OEM feature toggle behavior
+tests/e2e/oem.correctness.e2e.test.js,test,OEM correctness validation tests,Validates OEM extraction accuracy
+tests/e2e/oem.evidence.strictness.test.js,test,OEM evidence validation tests,Tests evidence field strictness
+tests/e2e/gov-oem-integration.e2e.test.js,test,Gov + OEM integration tests,Tests integration between gov and OEM endpoints
+tests/e2e/marketplace.cleanSearch.vetting.e2e.test.js,test,Marketplace vetting e2e tests,Tests OpenAI vetting in marketplace flow
+tests/controllers/OEMController.extract.test.js,test,OEM controller unit tests,Tests OEMController endpoint handler
+tests/cleanSearch.test.js,test,Legacy cleanSearch tests,Tests old OpenAI-based cleanSearch; partially deprecated
+tests/cleanSearch.flow.test.js,test,CleanSearch flow tests,Tests cleanSearch integration with OpenAI; partially deprecated
+src/config/env.js,config,OpenAI configuration in env,Lines 118-126 define OpenAI config (enabled/mode/model/apiKey/timeout/maxTokens)
+src/config/flags.config.js,config,Feature flags for OpenAI,Contains OEM_SEARCH_ENABLED and other OpenAI-related flags
+ENV_CONFIG.md,doc,Environment configuration documentation,Documents OPENAI_* environment variables
+OPENAI_ADAPTER_FIX.md,doc,OpenAI adapter fix report,Documents historical OpenAI adapter issues
+ops/rollout-openai.md,doc,OpenAI rollout documentation,Documents OpenAI feature rollout strategy
+docs/backend-phases/phase-oem-optional.md,doc,OEM optional feature phase,Documents OEM feature implementation
+docs/backend-phases/phase-oem-prompt-revamp.md,doc,OEM prompt revamp phase,Documents OEM prompt improvements
+docs/backend-phases/phase-oem-responses-api-fix.md,doc,OEM responses API fix phase,Documents OEM responses API integration
+tools/telemetry-kpis.md,doc,Telemetry KPIs documentation,Contains OpenAI-related telemetry metrics
+README.md,doc,Main project documentation,Contains references to OpenAI features and configuration (partial)
+frontend-integration.md,doc,Frontend integration documentation,May contain OEM/OpenAI endpoint documentation (partial)
+TRANSLATION_FLOW_ANALYSIS.md,doc,Translation flow analysis,Documents OpenAI-based translation approach
+TRANSLATION_FLOW_COMPLETE.md,doc,Translation flow completion report,Documents OpenAI translation implementation
+REPORT_500_MARKETPLACES.md,doc,Marketplaces error report,May contain OpenAI-related error analysis (partial)
+CLEANSEARCH_FLOW_UPDATE.md,doc,CleanSearch flow update documentation,Documents cleanSearch implementation with OpenAI
+docs/providers/aliexpress.md,doc,AliExpress provider documentation,May reference OpenAI vetting (partial)
+
