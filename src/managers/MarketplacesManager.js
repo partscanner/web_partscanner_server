@@ -25,11 +25,20 @@
 
 import { logger } from '../utils/logger.js';
 import { finalizeCleanSearch } from '../utils/cleanSearch.js';
-import * as AmazonService from '../services/AmazonService.js';
-import * as EbayService from '../services/EbayService.js';
+
+// Phase 2: Legacy service imports (commented for API migration)
+// import * as AmazonService from '../services/AmazonService.js';
+// import * as EbayService from '../services/EbayService.js';
+
+// Phase 2: New service imports (Rainforest & Official eBay APIs)
+import * as AmazonService from '../services/AmazonService.rainforest.js';
+import * as EbayService from '../services/EbayService.official.js';
+
+// Other marketplace services (unchanged)
 import * as TemuService from '../services/TemuService.js';
 import * as AliExpressService from '../services/AliExpressService.js';
 import * as MadeInChinaService from '../services/MadeInChinaService.js';
+
 import { AppError } from '../errors/AppError.js';
 import { config } from '../config/env.js';
 
