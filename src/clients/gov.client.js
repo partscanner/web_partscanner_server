@@ -83,40 +83,103 @@ async function searchVehicle(carNumber) {
   }
 
   try {
+    // Sanitize input: digits-only string → number for the filter
+    const sanitizedNumber = Number(String(carNumber).replace(/\D/g, ''));
+    
     // Build query with filters
     const filters = JSON.stringify({
-      mispar_rechev: carNumber,
+      mispar_rechev: sanitizedNumber,
     });
 
-    const queryParams = new URLSearchParams({
-      resource_id: govConfig.resourceId,
+    // Get resource IDs from environment
+    const activeResourceId = process.env.GOV_RESOURCE_ID_ACTIVE || govConfig.resourceId;
+    const inactiveResourceId = process.env.GOV_RESOURCE_ID_INACTIVE_WITH_DATA;
+
+    // Try active resource first
+    const activeQueryParams = new URLSearchParams({
+      resource_id: activeResourceId,
       filters: filters,
+      limit: 1,
     });
 
-    const url = `?${queryParams.toString()}`;
+    const activeUrl = `?${activeQueryParams.toString()}`;
 
     logger.debug(
       {
         carNumber,
-        resourceId: govConfig.resourceId,
+        resourceId: activeResourceId,
+        datasetUsed: 'active',
       },
       'gov-client:search:start'
     );
 
-    // Make API request
-    const response = await httpClient.get(url);
-    const rawData = await parseResponse(response);
+    // Make API request to active resource
+    const activeResponse = await httpClient.get(activeUrl);
+    const activeData = await parseResponse(activeResponse);
 
+    // If active has records, return it
+    if (activeData.result?.records?.length > 0) {
+      logger.info(
+        {
+          status: activeResponse.status,
+          carNumber,
+          hasData: Boolean(activeData.result?.records?.length),
+          datasetUsed: 'active',
+        },
+        'gov-client:search:success'
+      );
+      return activeData;
+    }
+
+    // If no records in active and inactive resource is configured, try inactive
+    if (inactiveResourceId) {
+      const inactiveQueryParams = new URLSearchParams({
+        resource_id: inactiveResourceId,
+        filters: filters,
+        limit: 1,
+      });
+
+      const inactiveUrl = `?${inactiveQueryParams.toString()}`;
+
+      logger.debug(
+        {
+          carNumber,
+          resourceId: inactiveResourceId,
+          datasetUsed: 'inactive_with_data',
+        },
+        'gov-client:search:fallback'
+      );
+
+      const inactiveResponse = await httpClient.get(inactiveUrl);
+      const inactiveData = await parseResponse(inactiveResponse);
+
+      // Return inactive data if it has records, otherwise return active (empty)
+      if (inactiveData.result?.records?.length > 0) {
+        logger.info(
+          {
+            status: inactiveResponse.status,
+            carNumber,
+            hasData: Boolean(inactiveData.result?.records?.length),
+            datasetUsed: 'inactive_with_data',
+          },
+          'gov-client:search:success'
+        );
+        return inactiveData;
+      }
+    }
+
+    // Return active response (empty) if both are empty or inactive not configured
     logger.info(
       {
-        status: response.status,
+        status: activeResponse.status,
         carNumber,
-        hasData: Boolean(rawData.result?.records?.length),
+        hasData: false,
+        datasetUsed: 'active',
       },
       'gov-client:search:success'
     );
 
-    return rawData;
+    return activeData;
   } catch (error) {
     logger.error(
       {
