@@ -10,10 +10,15 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
+    "test:unit": "NODE_OPTIONS=--experimental-vm-modules jest tests/unit --runInBand",
+    "test:int:mock": "NODE_OPTIONS=--experimental-vm-modules jest tests/integration --runInBand --detectOpenHandles",
+    "test:int:live": "LIVE_EBAY_TESTS=1 NODE_OPTIONS=--experimental-vm-modules jest tests/live --runInBand --detectOpenHandles",
+    "test:property": "NODE_OPTIONS=--experimental-vm-modules jest tests/property --runInBand",
+    "test:concurrency": "NODE_OPTIONS=--experimental-vm-modules jest tests/concurrency --runInBand",
     "test:e2e": "jest --runInBand tests/e2e/",
     "test:ebay": "jest tests/ebay --runInBand",
     "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
+    "test:coverage": "NODE_OPTIONS=--experimental-vm-modules jest --coverage --runInBand",
     "smoke:cleanSearch": "node scripts/smoke-cleanSearch.js",
     "test:vin-privacy": "node scripts/test-vin-privacy.js",
     "diag:ebay": "node scripts/ebay-diagnose.js --query='iphone' --limit=50 --page=1",
@@ -40,10 +45,13 @@
   "devDependencies": {
     "eslint": "^9.37.0",
     "eslint-plugin-import": "^2.32.0",
+    "fast-check": "^4.3.0",
     "jest": "^29.7.0",
     "nock": "^14.0.10",
     "nodemon": "^3.0.2",
+    "p-retry": "^7.1.0",
     "prettier": "^3.6.2",
-    "supertest": "^7.1.4"
+    "supertest": "^7.1.4",
+    "ts-dedent": "^2.2.0"
   }
 }

@@ -1,0 +1,38 @@
+{
+  "itemId": "123456789",
+  "title": "Brake Pads for Honda Civic 2018",
+  "itemWebUrl": "https://www.ebay.com/itm/123456789",
+  "price": {
+    "value": 45.99,
+    "currency": "USD"
+  },
+  "image": {
+    "imageUrl": "https://i.ebayimg.com/images/sample.jpg"
+  },
+  "condition": "New",
+  "seller": {
+    "username": "auto_parts_seller",
+    "feedbackPercentage": 99.5
+  },
+  "shipToLocations": {
+    "regionIncluded": [
+      {
+        "regionName": "Worldwide",
+        "regionType": "WORLDWIDE"
+      }
+    ],
+    "regionExcluded": []
+  },
+  "shippingOptions": [
+    {
+      "shippingCost": {
+        "value": 12.50,
+        "currency": "USD"
+      },
+      "shippingCostType": "CALCULATED",
+      "minEstimatedDeliveryDate": "2025-10-20T00:00:00.000Z",
+      "maxEstimatedDeliveryDate": "2025-10-28T00:00:00.000Z"
+    }
+  ]
+}
+

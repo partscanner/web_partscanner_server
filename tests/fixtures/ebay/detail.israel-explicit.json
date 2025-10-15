@@ -1,0 +1,30 @@
+{
+  "itemId": "v1|100000000002|0",
+  "title": "Rear Brake Pads for Toyota Camry 2015-2021",
+  "price": {"value": "38.50", "currency": "USD"},
+  "image": {"imageUrl": "https://i.ebayimg.com/images/g/sample2.jpg"},
+  "itemWebUrl": "https://www.ebay.com/itm/100000000002",
+  "condition": "New",
+  "seller": {
+    "username": "parts_express",
+    "feedbackPercentage": "98.7"
+  },
+  "shipToLocations": {
+    "regionIncluded": [
+      {"regionName": "United States", "regionType": "COUNTRY"},
+      {"regionName": "Israel", "regionType": "COUNTRY"},
+      {"regionName": "Canada", "regionType": "COUNTRY"},
+      {"regionName": "United Kingdom", "regionType": "COUNTRY"}
+    ],
+    "regionExcluded": []
+  },
+  "shippingOptions": [
+    {
+      "shippingCost": {"value": "0", "currency": "USD"},
+      "shippingCostType": "FREE",
+      "minEstimatedDeliveryDate": "2025-10-22T00:00:00.000Z",
+      "maxEstimatedDeliveryDate": "2025-10-30T00:00:00.000Z"
+    }
+  ]
+}
+

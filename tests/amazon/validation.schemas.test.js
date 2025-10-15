@@ -5,7 +5,7 @@
  * Scope: schemas/amazon.schema.js - AmazonSearchSchema, AmazonDetailsSchema
  */
 
-const { AmazonSearchSchema, AmazonDetailsSchema } = require('../../src/schemas/amazon.schema');
+import { AmazonSearchSchema, AmazonDetailsSchema } from '../../src/schemas/amazon.schema.js';
 
 describe('Amazon Validation Schemas', () => {
   describe('AmazonSearchSchema', () => {

@@ -30,6 +30,9 @@ import { logger } from '../utils/logger.js';
 import { config, maskKey } from '../config/env.js';
 import { v2 as translateV2 } from '@google-cloud/translate';
 
+// Delay utility for retry-after handling
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
 // eBay Official API configuration from environment
 const ebayConfig = {
   enabled: config.ebay.enabled, // Use same enable flag as eBay
@@ -146,6 +149,288 @@ async function translateToHebrew(text) {
       'hebrew-translation:failed:using-original-text'
     );
     return text; // Fallback to original text on error
+  }
+}
+
+/**
+ * Determine if an eBay item ships to Israel
+ * Implements 6-rule decision logic based on shipToLocations metadata
+ * 
+ * @param {Object} itemDetails - Full item details from eBay API
+ * @returns {Object} { shipsToIsrael: boolean, reason: string, details: Object }
+ */
+function determineShippingToIsrael(itemDetails) {
+  const shipToLocations = itemDetails?.shipToLocations;
+  
+  // Rule 5: No Shipping Information
+  if (!shipToLocations) {
+    return { 
+      shipsToIsrael: false, 
+      reason: 'NO_SHIPPING_INFO',
+      details: { shipToLocations: null }
+    };
+  }
+  
+  const regionIncluded = shipToLocations.regionIncluded || [];
+  const regionExcluded = shipToLocations.regionExcluded || [];
+  
+  // Rule 5: Empty regions
+  if (regionIncluded.length === 0) {
+    return { 
+      shipsToIsrael: false, 
+      reason: 'NO_SHIPPING_REGIONS',
+      details: { shipToLocations }
+    };
+  }
+  
+  // Rule 1: Explicit Israel Exclusion (HIGHEST PRIORITY)
+  const israelExcluded = regionExcluded.some(region => 
+    region.regionType === 'COUNTRY' && 
+    (region.regionName === 'Israel' || region.regionName === 'IL')
+  );
+  
+  if (israelExcluded) {
+    return { 
+      shipsToIsrael: false, 
+      reason: 'ISRAEL_EXCLUDED',
+      details: { 
+        regionIncluded: regionIncluded.map(r => r.regionName),
+        regionExcluded: regionExcluded.map(r => r.regionName)
+      }
+    };
+  }
+  
+  // Rule 2: Explicit Israel Inclusion
+  const israelIncluded = regionIncluded.some(region => 
+    region.regionType === 'COUNTRY' && 
+    (region.regionName === 'Israel' || region.regionName === 'IL')
+  );
+  
+  if (israelIncluded) {
+    return { 
+      shipsToIsrael: true, 
+      reason: 'ISRAEL_EXPLICITLY_INCLUDED',
+      details: { 
+        regionIncluded: regionIncluded.map(r => r.regionName)
+      }
+    };
+  }
+  
+  // Rule 3: Worldwide Inclusion
+  const shipsWorldwide = regionIncluded.some(region => 
+    region.regionType === 'WORLDWIDE' ||
+    region.regionName === 'Worldwide' ||
+    region.regionName === 'WORLDWIDE'
+  );
+  
+  if (shipsWorldwide) {
+    return { 
+      shipsToIsrael: true, 
+      reason: 'WORLDWIDE_SHIPPING',
+      details: { 
+        regionIncluded: regionIncluded.map(r => r.regionName)
+      }
+    };
+  }
+  
+  // Rule 4: Middle East Region Inclusion
+  const middleEastIncluded = regionIncluded.some(region => 
+    region.regionType === 'WORLD_REGION' && 
+    (
+      region.regionName === 'Middle East' ||
+      region.regionName === 'Asia' ||
+      region.regionName === 'International'
+    )
+  );
+  
+  if (middleEastIncluded) {
+    return { 
+      shipsToIsrael: true, 
+      reason: 'MIDDLE_EAST_REGION_INCLUDED',
+      details: { 
+        regionIncluded: regionIncluded.map(r => r.regionName)
+      }
+    };
+  }
+  
+  // Rule 6: Limited Regional Shipping (Not Israel)
+  return { 
+    shipsToIsrael: false, 
+    reason: 'LIMITED_SHIPPING_NO_ISRAEL',
+    details: { 
+      regionIncluded: regionIncluded.map(r => r.regionName),
+      explanation: 'Ships to specific regions but Israel not confirmed'
+    }
+  };
+}
+
+/**
+ * Fetch full item details from eBay API including shipping information
+ * Handles errors gracefully with retry logic for 429 rate limits
+ * 
+ * @param {string} itemId - eBay item ID
+ * @param {string} accessToken - OAuth access token
+ * @param {boolean} isRetry - Whether this is a retry attempt
+ * @returns {Promise<Object|null>} Item details or null on error
+ */
+async function fetchItemDetails(itemId, accessToken, isRetry = false) {
+  const startTime = Date.now();
+  
+  try {
+    const url = `/buy/browse/v1/item/${encodeURIComponent(itemId)}`;
+    
+    const response = await httpClient.get(url, {
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'X-EBAY-C-MARKETPLACE-ID': ebayConfig.marketplaceId,
+        'Accept-Language': ebayConfig.language,
+      },
+    });
+    
+    // Parse response
+    let itemDetails;
+    try {
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        itemDetails = await response.json();
+      } else {
+        const text = await response.text();
+        itemDetails = JSON.parse(text);
+      }
+    } catch (parseError) {
+      logger.error(
+        {
+          service: 'ebay-official',
+          itemId,
+          error: parseError.message,
+          status: response.status,
+        },
+        'item-details-parse-error'
+      );
+      return null;
+    }
+    
+    // Handle error responses
+    if (response.status >= 400) {
+      if (response.status === 404) {
+        logger.warn({ service: 'ebay-official', itemId, status: 404 }, 'item-not-found');
+        return null;
+      }
+      
+      if (response.status === 403) {
+        logger.warn({ service: 'ebay-official', itemId, status: 403 }, 'item-access-forbidden');
+        return null;
+      }
+      
+      // Handle 429 Rate Limit with one retry
+      if (response.status === 429 && !isRetry) {
+        const retryAfter = parseInt(response.headers.get('retry-after') || '5', 10);
+        logger.warn(
+          {
+            service: 'ebay-official',
+            itemId,
+            retryAfter,
+            status: 429
+          },
+          'rate-limit-retrying-once'
+        );
+        
+        await delay(retryAfter * 1000);
+        return fetchItemDetails(itemId, accessToken, true); // Retry once
+      }
+      
+      if (response.status === 429 && isRetry) {
+        logger.error(
+          {
+            service: 'ebay-official',
+            itemId,
+            status: 429
+          },
+          'rate-limit-retry-failed'
+        );
+        return null; // Discard after retry
+      }
+      
+      if (response.status >= 500) {
+        logger.error(
+          {
+            service: 'ebay-official',
+            itemId,
+            status: response.status
+          },
+          'ebay-server-error'
+        );
+        return null;
+      }
+      
+      // Other 4xx errors
+      logger.warn(
+        {
+          service: 'ebay-official',
+          itemId,
+          status: response.status
+        },
+        'item-details-error'
+      );
+      return null;
+    }
+    
+    const latency = Date.now() - startTime;
+    
+    logger.debug(
+      {
+        service: 'ebay-official',
+        itemId,
+        latencyMs: latency,
+        hasShipToLocations: Boolean(itemDetails.shipToLocations)
+      },
+      'item-details-fetched'
+    );
+    
+    return itemDetails;
+    
+  } catch (error) {
+    const latency = Date.now() - startTime;
+    
+    // Handle timeout
+    if (error.name === 'AbortError' || error.message.includes('timeout')) {
+      logger.warn(
+        {
+          service: 'ebay-official',
+          itemId,
+          latencyMs: latency,
+          error: 'timeout'
+        },
+        'item-details-timeout'
+      );
+      return null;
+    }
+    
+    // Circuit breaker open - this should propagate up
+    if (error.code === 'CIRCUIT_BREAKER_OPEN') {
+      logger.error(
+        {
+          service: 'ebay-official',
+          itemId,
+          error: error.message
+        },
+        'circuit-breaker-open'
+      );
+      throw error; // Propagate circuit breaker errors
+    }
+    
+    // Other network errors
+    logger.warn(
+      {
+        service: 'ebay-official',
+        itemId,
+        error: error.message,
+        latencyMs: latency
+      },
+      'item-details-fetch-failed'
+    );
+    
+    return null;
   }
 }
 
@@ -273,10 +558,11 @@ async function getAccessToken() {
 /**
  * Normalize eBay product item to standard marketplace format
  * 
- * @param {Object} item - Raw eBay item
- * @returns {Promise<Object>} Normalized product with Hebrew translation
+ * @param {Object} item - Raw eBay item (full details with shipToLocations)
+ * @param {Object} filterResult - Result from determineShippingToIsrael()
+ * @returns {Promise<Object>} Normalized product with Hebrew translation and shipping fields
  */
-async function normalizeEbayItem(item) {
+async function normalizeEbayItem(item, filterResult) {
   if (!item || typeof item !== 'object') {
     return null;
   }
@@ -291,7 +577,7 @@ async function normalizeEbayItem(item) {
     const itemId = item.itemId || null;
     const condition = item.condition || null;
     const seller = item.seller?.username || null;
-    const shippingIncluded = Boolean(item.shippingOptions && item.shippingOptions.length > 0);
+    const sellerRating = item.seller?.feedbackPercentage || null;
 
     // Validate required fields
     if (!url || !title) {
@@ -310,21 +596,81 @@ async function normalizeEbayItem(item) {
         priceILS = convertToILS(price);
       }
     }
+    
+    // Extract shipping cost
+    const shippingOptions = item.shippingOptions || [];
+    const shippingCost = shippingOptions[0]?.shippingCost?.value || null;
+    const shippingCurrency = shippingOptions[0]?.shippingCost?.currency || currency;
+    const shippingCostType = shippingOptions[0]?.shippingCostType || null;
+    
+    // Convert shipping cost to ILS
+    let shippingCostILS = null;
+    if (shippingCost && typeof shippingCost === 'number') {
+      if (shippingCurrency === 'ILS') {
+        shippingCostILS = shippingCost;
+      } else if (shippingCurrency === 'USD') {
+        shippingCostILS = convertToILS(shippingCost);
+      }
+    }
+    
+    // Determine if shipping is free
+    const freeShipping = shippingCostType === 'FREE' || shippingCost === 0;
+    
+    // Calculate estimated delivery days
+    let estimatedDeliveryDays = null;
+    if (shippingOptions[0]?.minEstimatedDeliveryDate && shippingOptions[0]?.maxEstimatedDeliveryDate) {
+      const minDate = new Date(shippingOptions[0].minEstimatedDeliveryDate);
+      const maxDate = new Date(shippingOptions[0].maxEstimatedDeliveryDate);
+      const diffMs = maxDate - minDate;
+      const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+      estimatedDeliveryDays = diffDays > 0 ? diffDays : null;
+    }
+    
+    // Build shipping status message
+    const shippingStatus = filterResult?.shipsToIsrael 
+      ? 'Confirmed shipping to Israel' 
+      : 'Does not ship to Israel';
 
     return {
-      url: url,
-      title: title,
-      titleHebrew: titleHebrew,
-      image: image,
-      price: price,
-      currency: currency,
-      priceILS: priceILS,
+      // Core fields
       id: itemId,
       source: 'ebay',
+      url: url,
+      title: title,
+      price: price,
+      currency: currency,
+      
+      // Localization fields
+      titleHebrew: titleHebrew,
+      priceILS: priceILS,
+      deliveryCountry: ebayConfig.deliveryCountry,
+      
+      // Media fields
+      image: image,
+      
+      // Marketplace fields
       condition: condition,
       seller: seller,
-      shippingIncluded: shippingIncluded,
-      deliveryCountry: ebayConfig.deliveryCountry,
+      sellerRating: sellerRating,
+      
+      // Shipping fields (eBay-specific)
+      shipsToIsrael: filterResult?.shipsToIsrael || false,
+      shippingStatus: shippingStatus,
+      shippingCost: shippingCost,
+      shippingCostILS: shippingCostILS,
+      estimatedDeliveryDays: estimatedDeliveryDays,
+      freeShipping: freeShipping,
+      
+      // Shipping details (metadata)
+      shippingDetails: {
+        regionIncluded: item.shipToLocations?.regionIncluded || [],
+        regionExcluded: item.shipToLocations?.regionExcluded || [],
+        filterReason: filterResult?.reason || 'UNKNOWN'
+      },
+      
+      // Metadata
+      fetchedAt: new Date().toISOString(),
+      normalizedAt: new Date().toISOString(),
     };
   } catch (error) {
     logger.warn(
@@ -365,13 +711,14 @@ const httpClient = withCircuitBreaker(
 );
 
 /**
- * Create telemetry metadata
+ * Create telemetry metadata with shipping filter metrics
  * @param {Object} params - Request parameters
  * @param {number} startTime - Request start timestamp
+ * @param {Object} filterStats - Shipping filter statistics
  * @returns {Object} Telemetry object
  */
-function createTelemetry(params, startTime) {
-  return {
+function createTelemetry(params, startTime, filterStats = {}) {
+  const telemetry = {
     cleanSearchLength: params.cleanSearch?.length || 0,
     country: params.country,
     page: params.page,
@@ -380,10 +727,39 @@ function createTelemetry(params, startTime) {
     phase: 4,
     service: 'ebay_official_api',
   };
+  
+  // Add shipping filter metrics if available
+  if (filterStats.detailCallsMade !== undefined) {
+    telemetry.detailCallsMade = filterStats.detailCallsMade;
+    telemetry.itemsConfirmed = filterStats.itemsConfirmed || 0;
+    telemetry.itemsDiscarded = filterStats.itemsDiscarded || 0;
+    telemetry.stoppedEarly = filterStats.stoppedEarly || false;
+    telemetry.filterEfficiency = filterStats.detailCallsMade > 0
+      ? `${Math.round((filterStats.itemsConfirmed / filterStats.detailCallsMade) * 100)}%`
+      : '0%';
+    
+    // Add discard reason breakdown
+    if (filterStats.discardReasons) {
+      telemetry.discardReasons = filterStats.discardReasons;
+    }
+    
+    // Add performance breakdown
+    if (filterStats.searchLatencyMs !== undefined) {
+      telemetry.searchLatencyMs = filterStats.searchLatencyMs;
+    }
+    if (filterStats.detailsFetchLatencyMs !== undefined) {
+      telemetry.detailsFetchLatencyMs = filterStats.detailsFetchLatencyMs;
+    }
+    if (filterStats.normalizationLatencyMs !== undefined) {
+      telemetry.normalizationLatencyMs = filterStats.normalizationLatencyMs;
+    }
+  }
+  
+  return telemetry;
 }
 
 /**
- * Search eBay marketplace via Official Buy/Browse API
+ * Search eBay marketplace via Official Buy/Browse API with shipping-to-Israel filter
  * @param {Object} params - Search parameters
  * @param {string} params.cleanSearch - Clean search query (required)
  * @param {string} [params.country='US'] - Country code
@@ -393,6 +769,8 @@ function createTelemetry(params, startTime) {
  */
 async function search({ cleanSearch, country = 'US', page = 1, correlationId }) {
   const startTime = Date.now();
+  const TARGET_ITEMS = 15; // Target number of confirmed items
+  const MAX_CONCURRENT = 10; // Maximum concurrent detail fetches
 
   // Log incoming cleanSearch with correlationId
   if (correlationId) {
@@ -438,7 +816,13 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
 
     // Get OAuth access token
     const accessToken = await getAccessToken();
-
+    
+    // ========================================================================
+    // PHASE 1: SEARCH FOR ITEM SUMMARIES
+    // ========================================================================
+    
+    const searchStartTime = Date.now();
+    
     // Calculate offset for pagination
     const limit = 50;
     const offset = (page - 1) * limit;
@@ -449,37 +833,17 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
     queryParams.set('limit', String(limit));
     queryParams.set('offset', String(offset));
     
-    // Add delivery country filter
+    // Add delivery country filter (hint only - not a guarantee)
     if (ebayConfig.deliveryCountry) {
       queryParams.set('filter', `deliveryCountry:${ebayConfig.deliveryCountry}`);
     }
 
     const url = `/buy/browse/v1/item_summary/search?${queryParams.toString()}`;
 
-    // Debug logging before request (MARKET_DEBUG=true)
-    if (config.features.marketDebug) {
-      const fullUrl = `${ebayConfig.baseUrl}${url}`;
-      logger.info(
-        {
-          provider: 'ebay-official',
-          method: 'GET',
-          fullUrl: fullUrl,
-          marketplaceId: ebayConfig.marketplaceId,
-          language: ebayConfig.language,
-          deliveryCountry: ebayConfig.deliveryCountry,
-          params: {
-            q: normalizedCleanSearch,
-            limit: String(limit),
-            offset: String(offset),
-          },
-        },
-        '[DEBUG] Outbound eBay Official API request'
-      );
-    }
-
     logger.debug(
       {
         service: 'ebay-official',
+        phase: 'search-summary',
         cleanSearchLength: cleanSearch.length,
         deliveryCountry: ebayConfig.deliveryCountry,
         page,
@@ -528,30 +892,6 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       );
     }
 
-    // Debug logging for error responses
-    if (response.status >= 400 && config.features.marketDebug) {
-      const responseKeys = rawData && typeof rawData === 'object' ? Object.keys(rawData) : [];
-
-      let hint = 'Check API status and request parameters';
-      if (response.status === 401) {
-        hint = '401: Invalid or expired OAuth token';
-      } else if (response.status === 403) {
-        hint = '403: Insufficient permissions or invalid marketplace ID';
-      } else if (response.status === 404) {
-        hint = 'Wrong path — check eBay API endpoint';
-      }
-
-      logger.error(
-        {
-          provider: 'ebay-official',
-          status: response.status,
-          responseTopLevelKeys: responseKeys,
-          hint: hint,
-        },
-        '[DEBUG] eBay API error response'
-      );
-    }
-
     // Handle error responses
     if (response.status >= 400) {
       // Clear token cache on 401 (unauthorized)
@@ -571,63 +911,253 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       );
     }
 
-    // Extract items from response
+    // Extract item IDs from response
     let rawItems = [];
     if (rawData && Array.isArray(rawData.itemSummaries)) {
       rawItems = rawData.itemSummaries;
     }
-
-    console.log(`[EBAY-OFFICIAL] URL: ${ebayConfig.baseUrl}${url}`);
-    console.log(`[EBAY-OFFICIAL] Raw count: ${rawItems.length}`);
-    if (rawItems.length > 0) {
-      const firstItem = rawItems[0];
-      const title = firstItem.title || 'No title';
-      const itemId = firstItem.itemId || 'No itemId';
-      console.log(`[EBAY-OFFICIAL] First item: "${title}" (ID: ${itemId})`);
-    }
-
-    // Normalize items with Hebrew translation (parallel processing)
-    const normalizedItemsPromises = rawItems.map(item => normalizeEbayItem(item));
-    const normalizedItems = await Promise.all(normalizedItemsPromises);
-
-    // Filter out null items
-    const items = normalizedItems.filter(item => item !== null);
-
-    // Debug logging for extraction
-    if (config.features.marketDebug) {
-      logger.info(
-        {
-          service: 'ebay-official',
-          debugMode: true,
-          extraction: {
-            rawItemCount: rawItems.length,
-            normalizedItemCount: items.length,
-            firstItemTitle: items[0]?.title || 'no_items',
-            firstItemTitleHebrew: items[0]?.titleHebrew || 'no_translation',
-          },
-        },
-        'ebay:debug:extraction'
-      );
-    }
-
-    const telemetry = createTelemetry({ cleanSearch, country, page }, startTime);
+    
+    const searchLatencyMs = Date.now() - searchStartTime;
 
     logger.info(
       {
         service: 'ebay-official',
-        status: response.status,
-        itemsFound: items.length,
+        phase: 'search-complete',
+        itemsFound: rawItems.length,
+        latencyMs: searchLatencyMs
+      },
+      'ebay:search-summary:complete'
+    );
+    
+    if (rawItems.length === 0) {
+      // No items found - return empty result
+      const telemetry = createTelemetry(
+        { cleanSearch, country, page }, 
+        startTime,
+        {
+          detailCallsMade: 0,
+          itemsConfirmed: 0,
+          itemsDiscarded: 0,
+          stoppedEarly: false,
+          discardReasons: {},
+          searchLatencyMs
+        }
+      );
+      
+      return {
+        status: 200,
+        raw: rawData,
+        items: [],
+        telemetry
+      };
+    }
+
+    // ========================================================================
+    // PHASE 2: FETCH DETAILS AND APPLY SHIPPING FILTER (STOP AT 15)
+    // ========================================================================
+    
+    const detailsStartTime = Date.now();
+    const itemIds = rawItems.map(item => item.itemId);
+    
+    // Tracking variables
+    const confirmedItems = []; // Items that pass the filter
+    const discardReasons = {}; // Count of each discard reason
+    let detailCallsMade = 0;
+    let stoppedEarly = false;
+    
+    logger.info(
+      {
+        service: 'ebay-official',
+        phase: 'details-fetch-start',
+        totalItemIds: itemIds.length,
+        targetItems: TARGET_ITEMS,
+        maxConcurrent: MAX_CONCURRENT
+      },
+      'ebay:details-fetch:start'
+    );
+    
+    // Process items in batches until we have 15 confirmed or exhaust the list
+    let itemIndex = 0;
+    
+    while (itemIndex < itemIds.length && confirmedItems.length < TARGET_ITEMS) {
+      // Create a batch (up to MAX_CONCURRENT items)
+      const batchEndIndex = Math.min(itemIndex + MAX_CONCURRENT, itemIds.length);
+      const batch = itemIds.slice(itemIndex, batchEndIndex);
+      
+      logger.debug(
+        {
+          service: 'ebay-official',
+          phase: 'batch-fetch',
+          batchSize: batch.length,
+          itemIndex: itemIndex,
+          confirmed: confirmedItems.length,
+          target: TARGET_ITEMS
+        },
+        'ebay:batch:start'
+      );
+      
+      // Fetch details for this batch in parallel
+      const batchPromises = batch.map(itemId => 
+        fetchItemDetails(itemId, accessToken)
+          .catch(error => {
+            // Circuit breaker errors should propagate
+            if (error.code === 'CIRCUIT_BREAKER_OPEN') {
+              throw error;
+            }
+            // Other errors return null (item discarded)
+            return null;
+          })
+      );
+      
+      const batchDetails = await Promise.all(batchPromises);
+      detailCallsMade += batch.length;
+      
+      // Filter batch: check shipping for each item
+      for (const itemDetails of batchDetails) {
+        if (!itemDetails) {
+          // Item fetch failed (already logged in fetchItemDetails)
+          discardReasons['FETCH_FAILED'] = (discardReasons['FETCH_FAILED'] || 0) + 1;
+          continue;
+        }
+        
+        // Apply shipping filter
+        const filterResult = determineShippingToIsrael(itemDetails);
+        
+        if (filterResult.shipsToIsrael) {
+          // Item passes filter - add to confirmed list
+          confirmedItems.push({ itemDetails, filterResult });
+          
+          logger.debug(
+            {
+              service: 'ebay-official',
+              itemId: itemDetails.itemId,
+              title: itemDetails.title?.substring(0, 50),
+              reason: filterResult.reason,
+              confirmed: confirmedItems.length
+            },
+            'ebay:item:confirmed'
+          );
+          
+          // Check if we've reached the target
+          if (confirmedItems.length >= TARGET_ITEMS) {
+            stoppedEarly = true;
+            break;
+          }
+        } else {
+          // Item failed filter - discard
+          const reason = filterResult.reason;
+          discardReasons[reason] = (discardReasons[reason] || 0) + 1;
+          
+          logger.debug(
+            {
+              service: 'ebay-official',
+              itemId: itemDetails.itemId,
+              title: itemDetails.title?.substring(0, 50),
+              reason: reason,
+              discarded: true
+            },
+            'ebay:item:discarded'
+          );
+        }
+      }
+      
+      // Move to next batch
+      itemIndex = batchEndIndex;
+      
+      // Stop if we've reached the target
+      if (confirmedItems.length >= TARGET_ITEMS) {
+        stoppedEarly = true;
+        break;
+      }
+    }
+    
+    const detailsFetchLatencyMs = Date.now() - detailsStartTime;
+    
+    logger.info(
+      {
+        service: 'ebay-official',
+        phase: 'details-fetch-complete',
+        detailCallsMade,
+        itemsConfirmed: confirmedItems.length,
+        itemsDiscarded: detailCallsMade - confirmedItems.length,
+        stoppedEarly,
+        latencyMs: detailsFetchLatencyMs,
+        discardReasons
+      },
+      'ebay:details-fetch:complete'
+    );
+    
+    // ========================================================================
+    // PHASE 3: NORMALIZE CONFIRMED ITEMS
+    // ========================================================================
+    
+    const normalizationStartTime = Date.now();
+    
+    logger.info(
+      {
+        service: 'ebay-official',
+        phase: 'normalization-start',
+        itemCount: confirmedItems.length
+      },
+      'ebay:normalize:start'
+    );
+    
+    // Normalize all confirmed items in parallel
+    const normalizationPromises = confirmedItems.map(({ itemDetails, filterResult }) => 
+      normalizeEbayItem(itemDetails, filterResult)
+    );
+    
+    const normalizedItems = await Promise.all(normalizationPromises);
+    
+    // Filter out null items (normalization failures)
+    const items = normalizedItems.filter(item => item !== null);
+    
+    const normalizationLatencyMs = Date.now() - normalizationStartTime;
+    
+    logger.info(
+      {
+        service: 'ebay-official',
+        phase: 'normalization-complete',
+        itemsNormalized: items.length,
+        latencyMs: normalizationLatencyMs
+      },
+      'ebay:normalize:complete'
+    );
+    
+    // ========================================================================
+    // PHASE 4: CREATE RESPONSE WITH TELEMETRY
+    // ========================================================================
+    
+    const filterStats = {
+      detailCallsMade,
+      itemsConfirmed: confirmedItems.length,
+      itemsDiscarded: detailCallsMade - confirmedItems.length,
+      stoppedEarly,
+      discardReasons,
+      searchLatencyMs,
+      detailsFetchLatencyMs,
+      normalizationLatencyMs
+    };
+    
+    const telemetry = createTelemetry({ cleanSearch, country, page }, startTime, filterStats);
+
+    logger.info(
+      {
+        service: 'ebay-official',
+        status: 200,
+        itemsReturned: items.length,
         ...telemetry,
       },
       'ebay:search:success'
     );
 
     return {
-      status: response.status,
+      status: 200,
       raw: rawData,
       items: items,
       telemetry: telemetry,
     };
+    
   } catch (error) {
     const telemetry = createTelemetry({ cleanSearch, country, page }, startTime);
 

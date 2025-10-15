@@ -1,0 +1,18 @@
+{
+  "itemId": "v1|100000000009|0",
+  "title": "Brake Pads with Lifetime Warranty",
+  "price": {"value": "54.95", "currency": "USD"},
+  "image": {"imageUrl": "https://i.ebayimg.com/images/g/sample9.jpg"},
+  "itemWebUrl": "https://www.ebay.com/itm/100000000009",
+  "condition": "New",
+  "seller": {
+    "username": "lifetime_auto",
+    "feedbackPercentage": "96.8"
+  },
+  "shipToLocations": {
+    "regionIncluded": [],
+    "regionExcluded": []
+  },
+  "shippingOptions": []
+}
+

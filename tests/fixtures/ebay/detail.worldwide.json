@@ -1,0 +1,27 @@
+{
+  "itemId": "v1|100000000001|0",
+  "title": "Front Brake Pads Set for Honda Civic 2016-2020",
+  "price": {"value": "45.99", "currency": "USD"},
+  "image": {"imageUrl": "https://i.ebayimg.com/images/g/sample1.jpg"},
+  "itemWebUrl": "https://www.ebay.com/itm/100000000001",
+  "condition": "New",
+  "seller": {
+    "username": "auto_parts_world",
+    "feedbackPercentage": "99.2"
+  },
+  "shipToLocations": {
+    "regionIncluded": [
+      {"regionName": "Worldwide", "regionType": "WORLDWIDE"}
+    ],
+    "regionExcluded": []
+  },
+  "shippingOptions": [
+    {
+      "shippingCost": {"value": "12.50", "currency": "USD"},
+      "shippingCostType": "CALCULATED",
+      "minEstimatedDeliveryDate": "2025-10-20T00:00:00.000Z",
+      "maxEstimatedDeliveryDate": "2025-10-28T00:00:00.000Z"
+    }
+  ]
+}
+

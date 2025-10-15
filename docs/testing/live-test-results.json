@@ -1,0 +1,35 @@
+{
+  "executionTime": "2025-10-13T14:34:33.912Z",
+  "totalQueries": 3,
+  "environment": {
+    "marketplace": "EBAY_US",
+    "deliveryCountry": "IL",
+    "translateEnabled": false
+  },
+  "results": [
+    {
+      "query": "Honda Civic Brake Pads",
+      "cleanSearch": "HONDA CIVIC 2018 brake pads R18Z1",
+      "latency": 763,
+      "error": "eBay OAuth token request failed",
+      "errorCode": "SERVICE_UNAVAILABLE",
+      "timestamp": "2025-10-13T14:34:33.017Z"
+    },
+    {
+      "query": "Kia Sportage Sensor",
+      "cleanSearch": "KIA SPORTAGE 2017 sensor G4FJ",
+      "latency": 406,
+      "error": "eBay OAuth token request failed",
+      "errorCode": "SERVICE_UNAVAILABLE",
+      "timestamp": "2025-10-13T14:34:33.426Z"
+    },
+    {
+      "query": "Toyota Corolla Air Filter",
+      "cleanSearch": "TOYOTA COROLLA 2016 air filter 1ZR",
+      "latency": 482,
+      "error": "eBay OAuth token request failed",
+      "errorCode": "SERVICE_UNAVAILABLE",
+      "timestamp": "2025-10-13T14:34:33.910Z"
+    }
+  ]
+}

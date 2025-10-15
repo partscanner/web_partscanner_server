@@ -31,8 +31,8 @@ export default {
   // Test timeout (10 seconds for integration tests)
   testTimeout: 10000,
 
-  // Setup files (disabled for ESM - jest global not available)
-  // setupFilesAfterEnv: ['<rootDir>/tests/setup.js'],
+  // Setup files - runs BEFORE any module is loaded
+  setupFiles: ['<rootDir>/tests/helpers/setup-ebay-env.js'],
 
   // Module paths
   moduleDirectories: ['node_modules', 'src'],

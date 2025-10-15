@@ -1,0 +1,41 @@
+{
+  "itemId": "987654321",
+  "title": "Oil Filter for Toyota Corolla",
+  "itemWebUrl": "https://www.ebay.com/itm/987654321",
+  "price": {
+    "value": 15.99,
+    "currency": "USD"
+  },
+  "image": {
+    "imageUrl": "https://i.ebayimg.com/images/sample2.jpg"
+  },
+  "condition": "New",
+  "seller": {
+    "username": "parts_warehouse",
+    "feedbackPercentage": 98.2
+  },
+  "shipToLocations": {
+    "regionIncluded": [
+      {
+        "regionName": "Worldwide",
+        "regionType": "WORLDWIDE"
+      }
+    ],
+    "regionExcluded": [
+      {
+        "regionName": "Israel",
+        "regionType": "COUNTRY"
+      }
+    ]
+  },
+  "shippingOptions": [
+    {
+      "shippingCost": {
+        "value": 0,
+        "currency": "USD"
+      },
+      "shippingCostType": "FREE"
+    }
+  ]
+}
+

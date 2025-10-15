@@ -15,13 +15,21 @@
  * - Test batch vetting vs individual item vetting
  */
 
-const amazonItems = require('../fixtures/amazon.items.json');
-const vehicleSamples = require('../fixtures/vehicle.sample.json');
-const {
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const amazonItems = JSON.parse(readFileSync(join(__dirname, '../fixtures/amazon.items.json'), 'utf-8'));
+const vehicleSamples = JSON.parse(readFileSync(join(__dirname, '../fixtures/vehicle.sample.json'), 'utf-8'));
+
+import {
   buildSystem,
   buildUser,
   buildBatchUser 
-} = require('../../src/prompts/resultVettingPrompt');
+} from '../../src/prompts/resultVettingPrompt.js';
 
 // NOTE: OpenAIManager is not yet implemented, so these tests prepare for future integration
 // When OpenAIManager exists, import it here and mock the OpenAI transport layer

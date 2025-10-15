@@ -5,9 +5,9 @@
  * Scope: services/AmazonService.js - search, details, health methods
  */
 
-const nock = require('nock');
-const AmazonService = require('../../src/services/AmazonService');
-const { AppError } = require('../../src/errors/AppError');
+import nock from 'nock';
+import * as AmazonService from '../../src/services/AmazonService.rainforest.js';
+import { AppError } from '../../src/errors/AppError.js';
 
 // Mock the config module to control environment behavior
 jest.mock('../../src/config/amazon.config', () => ({
@@ -84,7 +84,7 @@ describe('AmazonService', () => {
       
       // Reload the service to pick up the new config
       jest.resetModules();
-      const AmazonServiceDisabled = require('../../src/services/AmazonService');
+      const AmazonServiceDisabled = await import('../../src/services/AmazonService.rainforest.js');
       
       // Act & Assert
       await expect(AmazonServiceDisabled.search(validSearchParams))

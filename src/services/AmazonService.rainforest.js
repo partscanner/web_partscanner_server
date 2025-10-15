@@ -35,14 +35,15 @@ import { createTelemetry } from '../utils/telemetry.js';
 const rainforestConfig = {
   enabled: config.amazon.enabled, // Use same enable flag as Amazon
   apiKey: process.env.RAINFOREST_API_KEY || '',
-  host: 'rainforest2.p.rapidapi.com',  // Correct RapidAPI host
-  baseUrl: 'https://rainforest2.p.rapidapi.com',  // Correct base URL
+  host: process.env.AMAZON_RAPIDAPI_HOST || 'api.rainforestapi.com',  // Configurable host
+  baseUrl: process.env.AMAZON_RAPIDAPI_BASE_URL || 'https://api.rainforestapi.com',  // Configurable base URL
+  searchPath: process.env.AMAZON_SEARCH_PATH || '/request',  // Configurable search path
   amazonDomain: process.env.AMAZON_DOMAIN || 'amazon.com',
   language: process.env.AMAZON_LANGUAGE || 'en_US',
   deliveryCountry: process.env.AMAZON_DELIVERY_COUNTRY || 'IL',
   customerLocation: process.env.CUSTOMER_LOCATION || 'Israel',
   currency: process.env.CURRENCY || 'ILS',
-  timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for RapidAPI
+  timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for API calls
   retries: Number(process.env.AMAZON_RETRIES) || 2,
   // Phase 6B: Shipping filter
   filterShipIsrael: process.env.FILTER_SHIP_ISRAEL === 'true',
@@ -52,11 +53,15 @@ const rainforestConfig = {
   customerZipcode: process.env.RAINFOREST_CUSTOMER_ZIPCODE || null,
 };
 
+// Phase 6C: Detect API type (direct Rainforest API vs RapidAPI proxy)
+const isDirectAPI = !rainforestConfig.host.includes('rapidapi.com');
+
 // One-time startup logging (always show when enabled)
 if (rainforestConfig.enabled && rainforestConfig.apiKey) {
   const maskedKey = maskKey(rainforestConfig.apiKey);
+  const apiMode = isDirectAPI ? 'Direct API' : 'RapidAPI Proxy';
   console.log(
-    `[AMAZON-RAINFOREST] Ready – using host ${rainforestConfig.host} (timeout: ${rainforestConfig.timeoutMs}ms)`
+    `[AMAZON-RAINFOREST] Ready – Mode: ${apiMode} | Host: ${rainforestConfig.host} (timeout: ${rainforestConfig.timeoutMs}ms)`
   );
   console.log(
     `[AMAZON-RAINFOREST] API key: ${maskedKey}`
@@ -227,23 +232,39 @@ async function normalizeRainforestItem(item) {
 
 /**
  * Make a native HTTPS request to Rainforest API
- * This replaces Axios to avoid RapidAPI gateway transformation issues
+ * Supports both direct API and RapidAPI proxy modes
+ * 
+ * Phase 6C: Auto-detects API type and uses appropriate authentication:
+ * - Direct API: api_key query parameter
+ * - RapidAPI Proxy: X-RapidAPI-Key and X-RapidAPI-Host headers
  * 
  * @param {string} path - Request path with query parameters
  * @returns {Promise<{status: number, data: any}>}
  */
 function makeRainforestRequest(path) {
   return new Promise((resolve, reject) => {
+    // Phase 6C: Prepare authentication based on API type
+    let finalPath = path;
+    const headers = {
+      'User-Agent': isDirectAPI ? 'RainforestDirect/1.0' : 'RainforestProxy/1.0',
+      'Accept': 'application/json',
+    };
+    
+    if (isDirectAPI) {
+      // Direct API: Add api_key as query parameter
+      const separator = path.includes('?') ? '&' : '?';
+      finalPath = `${path}${separator}api_key=${rainforestConfig.apiKey}`;
+    } else {
+      // RapidAPI Proxy: Add RapidAPI headers
+      headers['X-RapidAPI-Key'] = rainforestConfig.apiKey;
+      headers['X-RapidAPI-Host'] = rainforestConfig.host;
+    }
+    
     const options = {
       hostname: rainforestConfig.host,
-      path: path,
+      path: finalPath,
       method: 'GET',
-      headers: {
-        'X-RapidAPI-Key': rainforestConfig.apiKey,
-        'X-RapidAPI-Host': rainforestConfig.host,
-        'User-Agent': 'RainforestFix/1.0',
-        'Accept': 'application/json',
-      },
+      headers: headers,
       timeout: rainforestConfig.timeoutMs,
     };
 
@@ -379,10 +400,12 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
       logger.info(
         {
           provider: 'amazon-rainforest',
+          apiMode: isDirectAPI ? 'Direct API' : 'RapidAPI Proxy',
           method: 'GET',
           fullUrl: fullUrl,
-          'x-rapidapi-host': rainforestConfig.host,
+          host: rainforestConfig.host,
           apiKeyLast4: maskKey(rainforestConfig.apiKey),
+          authMethod: isDirectAPI ? 'query_param' : 'headers',
           params: {
             query: normalizedCleanSearch,
             amazon_domain: rainforestConfig.amazonDomain,

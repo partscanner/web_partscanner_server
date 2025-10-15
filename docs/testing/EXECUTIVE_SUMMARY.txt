@@ -1,0 +1,360 @@
+
+╔════════════════════════════════════════════════════════════════════════╗
+║                                                                        ║
+║         AMAZON RAINFOREST API ENDPOINT VERIFICATION REPORT             ║
+║                                                                        ║
+║                      Date: October 13, 2025                            ║
+║                   Status: ❌ VERIFICATION FAILED                        ║
+║                                                                        ║
+╚════════════════════════════════════════════════════════════════════════╝
+
+
+═══════════════════════════════════════════════════════════════════════════
+1. EXECUTIVE SUMMARY
+═══════════════════════════════════════════════════════════════════════════
+
+The Amazon marketplace service is NOT using the direct Rainforest API 
+endpoint. Instead, it's using the RapidAPI proxy with hardcoded values 
+that completely ignore environment variables.
+
+CURRENT STATE:
+  Endpoint:       https://rainforest2.p.rapidapi.com ❌
+  Authentication: X-RapidAPI-Key header ❌
+  Configuration:  Hardcoded in source code ❌
+  Quota Status:   Exhausted (50/50 requests) ❌
+
+EXPECTED STATE:
+  Endpoint:       https://api.rainforestapi.com ✅
+  Authentication: api_key query parameter ✅
+  Configuration:  From AMAZON_RAPIDAPI_BASE_URL ✅
+  Quota Status:   Available (direct API key) ✅
+
+
+═══════════════════════════════════════════════════════════════════════════
+2. VERIFICATION CHECKLIST
+═══════════════════════════════════════════════════════════════════════════
+
+✅ Located service file: src/services/AmazonService.rainforest.js
+✅ Verified base URL: Using rainforest2.p.rapidapi.com (WRONG)
+✅ Verified authentication: Using X-RapidAPI-Key header (WRONG)
+✅ Verified env var respect: Environment variables IGNORED (WRONG)
+✅ Confirmed test endpoint: Hits RapidAPI proxy (WRONG)
+✅ Captured full URL being called
+✅ Captured response status and body
+✅ Captured rate-limit headers (x-ratelimit-*)
+✅ Created verification report
+
+
+═══════════════════════════════════════════════════════════════════════════
+3. EVIDENCE - ENVIRONMENT VARIABLES
+═══════════════════════════════════════════════════════════════════════════
+
+FROM .env FILE:
+  RAINFOREST_API_KEY=1D8A34FF2E75496EBBF501BC8EA51091 ✅
+  AMAZON_RAPIDAPI_BASE_URL=https://api.rainforestapi.com ✅
+  AMAZON_SEARCH_PATH=/request ✅
+  MARKET_AMAZON_ENABLED=true ✅
+
+CONCLUSION: Environment correctly configured for direct API
+
+
+═══════════════════════════════════════════════════════════════════════════
+4. EVIDENCE - CODE IMPLEMENTATION
+═══════════════════════════════════════════════════════════════════════════
+
+FILE: src/services/AmazonService.rainforest.js
+
+LINES 38-39 (Configuration):
+  host: 'rainforest2.p.rapidapi.com',  ❌ HARDCODED
+  baseUrl: 'https://rainforest2.p.rapidapi.com',  ❌ HARDCODED
+
+LINES 242-243 (Authentication):
+  headers: {
+    'X-RapidAPI-Key': rainforestConfig.apiKey,  ❌ RAPIDAPI HEADER
+    'X-RapidAPI-Host': rainforestConfig.host,    ❌ RAPIDAPI HEADER
+  }
+
+CONCLUSION: Code ignores environment variables and uses RapidAPI
+
+
+═══════════════════════════════════════════════════════════════════════════
+5. EVIDENCE - ACTUAL REQUEST
+═══════════════════════════════════════════════════════════════════════════
+
+TEST REQUEST:
+  POST /api/marketplaces
+  {
+    "maker": "TOYOTA",
+    "model": "COROLLA",
+    "year": "2017",
+    "engine": "1ZR",
+    "userQuery": "air filter"
+  }
+
+ACTUAL URL CALLED:
+  https://rainforest2.p.rapidapi.com/request?type=search&amazon_domain=amazon.com&search_term=TOYOTA+COROLLA+2017+air+filter+1ZR&page=1
+
+REQUEST HEADERS:
+  X-RapidAPI-Key: 4f74e3bbbdmshcc1ba97f0bdbcacp19b0b8jsn40705ed42734
+  X-RapidAPI-Host: rainforest2.p.rapidapi.com
+  User-Agent: RainforestFix/1.0
+  Accept: application/json
+
+RESPONSE STATUS: 429 Too Many Requests
+
+RESPONSE BODY:
+  {
+    "message": "You have exceeded the MONTHLY quota for Requests on your current plan, BASIC. Upgrade your plan at https://rapidapi.com/..."
+  }
+
+RATE LIMIT HEADERS:
+  x-ratelimit-requests-limit: 50
+  x-ratelimit-requests-remaining: 0
+  x-ratelimit-requests-reset: 2564635
+  x-rapidapi-proxy-response: true
+
+CONCLUSION: Using RapidAPI proxy, not direct API
+
+
+═══════════════════════════════════════════════════════════════════════════
+6. EXPECTED VS ACTUAL
+═══════════════════════════════════════════════════════════════════════════
+
+EXPECTED REQUEST (Direct API):
+  https://api.rainforestapi.com/request?type=search&amazon_domain=amazon.com&search_term=TOYOTA+COROLLA+2017+air+filter+1ZR&page=1&api_key=1D8A34FF2E75496EBBF501BC8EA51091
+
+EXPECTED HEADERS (Direct API):
+  User-Agent: RainforestDirect/1.0
+  Accept: application/json
+  [NO X-RapidAPI headers]
+
+ACTUAL REQUEST (RapidAPI Proxy):
+  https://rainforest2.p.rapidapi.com/request?type=search&...
+  [api_key NOT in URL]
+
+ACTUAL HEADERS (RapidAPI Proxy):
+  X-RapidAPI-Key: ***2734
+  X-RapidAPI-Host: rainforest2.p.rapidapi.com
+  User-Agent: RainforestFix/1.0
+  Accept: application/json
+
+
+═══════════════════════════════════════════════════════════════════════════
+7. ROOT CAUSE ANALYSIS
+═══════════════════════════════════════════════════════════════════════════
+
+ISSUE 1: Hardcoded Base URL
+  Location: Line 39 in src/services/AmazonService.rainforest.js
+  Problem:  baseUrl = 'https://rainforest2.p.rapidapi.com'
+  Impact:   Environment variable AMAZON_RAPIDAPI_BASE_URL ignored
+
+ISSUE 2: Hardcoded Host
+  Location: Line 38 in src/services/AmazonService.rainforest.js
+  Problem:  host = 'rainforest2.p.rapidapi.com'
+  Impact:   Environment variable AMAZON_RAPIDAPI_HOST ignored
+
+ISSUE 3: Wrong Authentication Method
+  Location: Lines 242-243 in src/services/AmazonService.rainforest.js
+  Problem:  Uses X-RapidAPI-Key header instead of api_key query param
+  Impact:   Cannot authenticate with direct API
+
+ISSUE 4: No API Type Detection
+  Location: Entire makeRainforestRequest function
+  Problem:  Assumes RapidAPI proxy, doesn't check if using direct API
+  Impact:   Cannot support both API types
+
+ISSUE 5: API Key in Headers Only
+  Location: Line 242 in src/services/AmazonService.rainforest.js
+  Problem:  API key only sent in X-RapidAPI-Key header
+  Impact:   Direct API won't authenticate (requires query param)
+
+
+═══════════════════════════════════════════════════════════════════════════
+8. REQUIRED CODE CHANGES
+═══════════════════════════════════════════════════════════════════════════
+
+FILE: src/services/AmazonService.rainforest.js
+
+CHANGE 1: Configuration (Lines 35-53)
+  BEFORE:
+    host: 'rainforest2.p.rapidapi.com',
+    baseUrl: 'https://rainforest2.p.rapidapi.com',
+
+  AFTER:
+    host: process.env.AMAZON_RAPIDAPI_HOST || 'api.rainforestapi.com',
+    baseUrl: process.env.AMAZON_RAPIDAPI_BASE_URL || 'https://api.rainforestapi.com',
+
+CHANGE 2: API Type Detection (Add after line 53)
+  ADD:
+    // Detect if using direct API or RapidAPI proxy
+    const isDirectAPI = !rainforestConfig.host.includes('rapidapi.com');
+
+CHANGE 3: Authentication (Lines 235-291)
+  MODIFY makeRainforestRequest function to:
+    - Add api_key to query string if isDirectAPI === true
+    - Only add X-RapidAPI headers if isDirectAPI === false
+    - Support both authentication methods
+
+
+═══════════════════════════════════════════════════════════════════════════
+9. TESTING TOOLS PROVIDED
+═══════════════════════════════════════════════════════════════════════════
+
+SCRIPT 1: Endpoint Verification
+  Command: node scripts/verify-rainforest-endpoint.js
+  Purpose: Show current vs expected configuration
+  Output:  Detailed comparison of hardcoded vs env values
+
+SCRIPT 2: 429 Error Diagnostic
+  Command: node scripts/diagnose-rainforest-429.js
+  Purpose: Investigate 429 errors and rate limits
+  Output:  Full request/response details with headers
+
+
+═══════════════════════════════════════════════════════════════════════════
+10. DOCUMENTATION CREATED
+═══════════════════════════════════════════════════════════════════════════
+
+FULL REPORT:
+  docs/testing/amazon-phase6b-verification.md
+  - Detailed analysis
+  - Code changes with diffs
+  - Testing procedures
+  - Expected vs actual comparison
+
+QUICK SUMMARY:
+  docs/testing/VERIFICATION_SUMMARY.md
+  - Key findings
+  - Evidence summary
+  - Action items
+
+EXECUTIVE SUMMARY:
+  docs/testing/EXECUTIVE_SUMMARY.txt
+  - This document
+  - High-level overview
+  - Quick reference
+
+
+═══════════════════════════════════════════════════════════════════════════
+11. IMPACT ASSESSMENT
+═══════════════════════════════════════════════════════════════════════════
+
+IMMEDIATE IMPACT:
+  ❌ Amazon marketplace returns 0 results (429 errors)
+  ❌ Cannot use direct Rainforest API key
+  ❌ Stuck on RapidAPI BASIC plan (50 req/month)
+  ❌ Development/testing blocked by quota
+
+BUSINESS IMPACT:
+  🔴 High: Cannot deploy to production with direct API
+  🔴 High: Configuration changes have no effect
+  🔴 High: Increased costs (RapidAPI vs direct API)
+  🟡 Medium: Testing limited by quota exhaustion
+
+TECHNICAL DEBT:
+  🔴 Critical: Hardcoded values violate architecture
+  🔴 Critical: Environment variables not respected
+  🟡 Medium: No API type auto-detection
+  🟢 Low: Limited to single API provider
+
+
+═══════════════════════════════════════════════════════════════════════════
+12. RECOMMENDED ACTIONS
+═══════════════════════════════════════════════════════════════════════════
+
+PRIORITY 1 (Immediate):
+  1. Apply code changes from verification report
+  2. Remove hardcoded RapidAPI values
+  3. Respect AMAZON_RAPIDAPI_BASE_URL environment variable
+  4. Support api_key query parameter authentication
+
+PRIORITY 2 (Short-term):
+  1. Add API type auto-detection (RapidAPI vs Direct)
+  2. Support both authentication methods
+  3. Add configuration validation warnings
+  4. Update startup logs to show API type being used
+
+PRIORITY 3 (Long-term):
+  1. Implement request caching to reduce API calls
+  2. Add quota monitoring and alerts
+  3. Consider fallback strategies (direct API → RapidAPI)
+  4. Add integration tests for both API types
+
+
+═══════════════════════════════════════════════════════════════════════════
+13. VERIFICATION AFTER FIX
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 1: Apply code changes
+STEP 2: Restart server
+STEP 3: Run verification script
+  → node scripts/verify-rainforest-endpoint.js
+  → Should show "Direct API" mode
+
+STEP 4: Check server startup logs
+  → Should see: "using host api.rainforestapi.com"
+  → Should NOT see: "rainforest2.p.rapidapi.com"
+
+STEP 5: Test endpoint
+  → curl -X POST http://localhost:3001/api/marketplaces ...
+  → Should return items (not 429 error)
+
+STEP 6: Verify logs show correct URL
+  → [AMAZON-RAINFOREST] URL: https://api.rainforestapi.com/request?...&api_key=***1091
+
+
+═══════════════════════════════════════════════════════════════════════════
+14. CONCLUSION
+═══════════════════════════════════════════════════════════════════════════
+
+VERIFICATION STATUS: ❌ FAILED
+
+CURRENT STATE:
+  The service is using RapidAPI proxy (rainforest2.p.rapidapi.com)
+  with hardcoded configuration that ignores all environment variables.
+
+REQUIRED ACTION:
+  Code changes are MANDATORY to switch to direct Rainforest API.
+
+BLOCKER:
+  Cannot use direct API endpoint without updating source code.
+
+PRIORITY:
+  🔴 HIGH - Blocking production deployment
+
+ESTIMATED FIX TIME:
+  1-2 hours (code changes + testing)
+
+
+═══════════════════════════════════════════════════════════════════════════
+15. CONTACT & NEXT STEPS
+═══════════════════════════════════════════════════════════════════════════
+
+FOR DEVELOPER:
+  1. Review: docs/testing/amazon-phase6b-verification.md
+  2. Apply: Code changes from section 8 above
+  3. Test: Using verification scripts
+  4. Verify: Direct API endpoint is called
+
+FOR QA:
+  1. After fix: Run verification script
+  2. Confirm: "Direct API" mode active
+  3. Test: /api/marketplaces endpoint
+  4. Validate: Results returned successfully
+
+FOR DEVOPS:
+  1. Ensure: Environment variables set correctly
+  2. Monitor: Switch from RapidAPI to direct API
+  3. Track: Quota usage on direct API
+  4. Alert: If reverting to RapidAPI needed
+
+
+═══════════════════════════════════════════════════════════════════════════
+
+Report Generated: October 13, 2025
+Verification By: Backend QA Engineer
+Status: ❌ FAILED - Code Changes Required
+Priority: 🔴 HIGH
+
+═══════════════════════════════════════════════════════════════════════════
+

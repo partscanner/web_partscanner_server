@@ -1,0 +1,28 @@
+{
+  "itemId": "v1|100000000005|0",
+  "title": "OEM Quality Brake Pads Front and Rear",
+  "price": {"value": "125.00", "currency": "USD"},
+  "image": {"imageUrl": "https://i.ebayimg.com/images/g/sample5.jpg"},
+  "itemWebUrl": "https://www.ebay.com/itm/100000000005",
+  "condition": "New",
+  "seller": {
+    "username": "oem_supplier",
+    "feedbackPercentage": "99.5"
+  },
+  "shipToLocations": {
+    "regionIncluded": [
+      {"regionName": "Middle East", "regionType": "WORLD_REGION"},
+      {"regionName": "Europe", "regionType": "WORLD_REGION"}
+    ],
+    "regionExcluded": []
+  },
+  "shippingOptions": [
+    {
+      "shippingCost": {"value": "25.00", "currency": "USD"},
+      "shippingCostType": "CALCULATED",
+      "minEstimatedDeliveryDate": "2025-10-25T00:00:00.000Z",
+      "maxEstimatedDeliveryDate": "2025-11-05T00:00:00.000Z"
+    }
+  ]
+}
+
