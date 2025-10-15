@@ -59,6 +59,7 @@ function isConfigured() {
  * Provider-specific translation function using Google Cloud Translation API v2
  *
  * Phase 12: Implemented with @google-cloud/translate v2 (simpler, REST-based)
+ * Phase 13: Updated to support inline JSON credentials for deployment platforms
  *
  * @param {string} text - Text to translate
  * @param {Object} options - Translation options
@@ -77,11 +78,31 @@ async function callGoogleTranslateProvider(text, options = {}) {
   }
 
   // Create Google Translate client with credentials from env
+  // Supports both inline JSON and file path for backward compatibility
   const { Translate } = translateV2;
-  const translate = new Translate({
+  
+  // Prepare credentials configuration
+  const translateConfig = {
     projectId: process.env.GOOGLE_TRANSLATE_PROJECT_ID,
-    keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
-  });
+  };
+  
+  // Try to parse as JSON first (for inline credentials)
+  // If that fails, treat as file path (backward compatibility)
+  const credsEnv = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (credsEnv) {
+    try {
+      // Attempt to parse as JSON
+      const credentials = JSON.parse(credsEnv);
+      translateConfig.credentials = credentials;
+      logger.debug('google-translator:using-inline-json-credentials');
+    } catch (parseError) {
+      // Not JSON, treat as file path (legacy behavior)
+      translateConfig.keyFilename = credsEnv;
+      logger.debug('google-translator:using-file-path-credentials');
+    }
+  }
+  
+  const translate = new Translate(translateConfig);
 
   try {
     // Build translation options
@@ -212,6 +233,10 @@ async function translateToEnglish(text, options = {}) {
       'google-translator:translate:success'
     );
 
+    console.log(`[GOOGLE-TRANSLATOR] Translated text: "${translatedText}"`);
+    console.log('--------------------------------');
+    console.log('--------------------------------');
+    console.log('--------------------------------');
     return translatedText;
   } catch (error) {
     const latency = Date.now() - startTime;

@@ -74,6 +74,7 @@ export async function translateText(text, targetLang = 'en', sourceLang = null) 
   // Check if Google Translate is configured
   const translateEnabled = process.env.GOOGLE_TRANSLATE_ENABLED === 'true';
   const hasCredentials = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS);
+
   const hasProjectId = Boolean(process.env.GOOGLE_TRANSLATE_PROJECT_ID);
 
   if (!translateEnabled || !hasCredentials || !hasProjectId) {
@@ -91,10 +92,25 @@ export async function translateText(text, targetLang = 'en', sourceLang = null) 
 
   try {
     const { Translate } = translateV2;
-    const translate = new Translate({
+    
+    // Prepare credentials configuration - supports both inline JSON and file path
+    const translateConfig = {
       projectId: process.env.GOOGLE_TRANSLATE_PROJECT_ID,
-      keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
-    });
+    };
+    
+    const credsEnv = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    if (credsEnv) {
+      try {
+        // Attempt to parse as JSON (for inline credentials)
+        const credentials = JSON.parse(credsEnv);
+        translateConfig.credentials = credentials;
+      } catch (parseError) {
+        // Not JSON, treat as file path (backward compatibility)
+        translateConfig.keyFilename = credsEnv;
+      }
+    }
+    
+    const translate = new Translate(translateConfig);
 
     const options = {
       to: targetLang,
@@ -200,10 +216,25 @@ export async function batchTranslate(texts, targetLang = 'en', sourceLang = null
 
   try {
     const { Translate } = translateV2;
-    const translate = new Translate({
+    
+    // Prepare credentials configuration - supports both inline JSON and file path
+    const translateConfig = {
       projectId: process.env.GOOGLE_TRANSLATE_PROJECT_ID,
-      keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS,
-    });
+    };
+    
+    const credsEnv = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    if (credsEnv) {
+      try {
+        // Attempt to parse as JSON (for inline credentials)
+        const credentials = JSON.parse(credsEnv);
+        translateConfig.credentials = credentials;
+      } catch (parseError) {
+        // Not JSON, treat as file path (backward compatibility)
+        translateConfig.keyFilename = credsEnv;
+      }
+    }
+    
+    const translate = new Translate(translateConfig);
 
     const options = {
       to: targetLang,
