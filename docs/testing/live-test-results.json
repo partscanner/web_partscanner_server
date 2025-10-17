@@ -1,35 +1,212 @@
 {
-  "executionTime": "2025-10-13T14:34:33.912Z",
-  "totalQueries": 3,
+  "executionTime": "2025-10-17T17:01:26.182Z",
+  "totalQueries": 6,
   "environment": {
     "marketplace": "EBAY_US",
     "deliveryCountry": "IL",
-    "translateEnabled": false
+    "translateEnabled": true
   },
   "results": [
     {
       "query": "Honda Civic Brake Pads",
       "cleanSearch": "HONDA CIVIC 2018 brake pads R18Z1",
-      "latency": 763,
-      "error": "eBay OAuth token request failed",
-      "errorCode": "SERVICE_UNAVAILABLE",
-      "timestamp": "2025-10-13T14:34:33.017Z"
+      "latency": 1529,
+      "itemCount": 15,
+      "telemetry": {
+        "service": "ebay_official_api",
+        "cleanSearchLength": 33,
+        "country": "IL",
+        "page": 1,
+        "latencyMs": 1529,
+        "timestamp": "2025-10-17T17:01:24.487Z",
+        "marketplace": "EBAY_US",
+        "deliveryCountry": "IL",
+        "language": "he-IL"
+      },
+      "items": [
+        {
+          "url": "https://www.ebay.com/itm/293112941482?fits=Year%3A2018%7CModel%3ACivic%7CMake%3AHonda&_skw=HONDA+CIVIC+2018+brake+pads+R18Z1&hash=item443ee48baa:g:6hMAAeSw7Uho8U3f&amdata=enc%3AAQAKAAABAPeG5RIuIyokJHJy903%2F5UaGPFqsXLtydAv1wbR%2BffsmHTrJ%2F8KXR7owf6W31cjn4bMtkMX40qTwpl6YCaEmWe6GWiw2HugHQXDAiWCfwDusv3h4eNMGhGzZO4VmbGg7n6qPHMg2bG2QpnTOf1qPVGZrek47P%2Bhreu1jT7McZmGRI%2BpVnzlsFMEMZW5BnGFhZHBYfpZwjmC36277uwTCgf5kf3AmFWpzCvnDvcGnkB50LutLxPfDI6U%2Bkhyi71bv4uTyuHTw4VD7zgjgfFkoLLnfzAxAo27RtalKXJcDOwa9CEV8v2cFi6iZ7705AkGhwecyvKrOx%2BFGsOqmMpGMO8w%3D",
+          "title": "Bosch Rear Brake Pads for Honda Civic 1.8 I-Vtec Sedan FB 1.8L R18Z1 2011-2015",
+          "titleHebrew": "רפידות בלם אחוריות של בוש להונדה סיוויק 1.8 I-Vtec סדאן FB 1.8L R18Z1 2011-2015",
+          "image": "https://i.ebayimg.com/images/g/6hMAAeSw7Uho8U3f/s-l225.jpg",
+          "price": 47.79,
+          "currency": "USD",
+          "priceILS": 162.49,
+          "id": "v1|293112941482|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Shipping: $54.73",
+          "deliveryPhrase": null
+        },
+        {
+          "url": "https://www.ebay.com/itm/177403109575?_skw=HONDA+CIVIC+2018+brake+pads+R18Z1&hash=item294e0ca0c7:g:8WUAAeSwi~towbjA&amdata=enc%3AAQAKAAABAPeG5RIuIyokJHJy903%2F5UYJU3vWvrEbzZ8PYiWxJNP0jBaFXyi39rEHrGIAtvC47Yk1BmRSp8FneIuatKbNngYkJO79JUxS3DuCv7tTo3DWLypKulri%2BE9JYEuZnqODR7oPZtkW7Cesmq4nBxAFXIK0VbZ8t0UEM6loEZ4OLOuykcvWu22FWHLCrXeKqLV1kdXz8grzRBv2xm9H2sEMQcWJpMgBW%2Fcz3tLNQi3Agqu8RIjbfvl%2B0TaX71dZjYtnWBwvzgTKhXSJiGrzlz8xO15LMxiMI1J1mP0z2uqf8PQxRwg8xnTTWwTsQjk9KwZgYpDdg5UYsN8igKii7%2FFNN70%3D",
+          "title": "8pcs Front Rear Ceramic Disc Brake Pads Set Replacement For 2018-2023 Honda O...",
+          "titleHebrew": "8 יחידות רפידות בלם דיסק קרמיות קדמיות ואחוריות החלפה להונדה אופל 2018-2023",
+          "image": "https://i.ebayimg.com/images/g/8WUAAeSwi~towbjA/s-l225.jpg",
+          "price": 56,
+          "currency": "USD",
+          "priceILS": 190.4,
+          "id": "v1|177403109575|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Shipping: $23.33",
+          "deliveryPhrase": null
+        },
+        {
+          "url": "https://www.ebay.com/itm/365586085690?_skw=HONDA+CIVIC+2018+brake+pads+R18Z1&hash=item551ea0f73a:g:H4MAAOSwJMZoGmBb&amdata=enc%3AAQAKAAABAPeG5RIuIyokJHJy903%2F5Ua5KA35oE6BIx3riCJZEPHfSPS4jzqTt8yu5fkYe87wvN7ExYJgjvWXpq%2FJtI373QIfLioEUES%2FNxa5%2Fb%2FmGpHesXlHM%2Fj22Pb9Y4hv%2FWN%2FVvixCzyRNrWAITfGkv1KyUdLTWG8yfJHBPKtZ6Y%2FShSTuLaBOc8Ny6te4zvFBaVxrsZ0DGDrlhttZkuwL3EY6JvnoFnV4p9ktwifiirT4AXhsPW%2B%2Fn5laK6O%2BKVy78oq3PmhrDJt8kU%2BatmymVYSdickTCk1nTnlauXvLODiVhiJXYjyQNhLmkQORq7ckzPDyjgmUQAS1b4ca4EXR6DyvIM%3D",
+          "title": "8pcs Front Rear Ceramic Disc Brake Pads Set Replacement For 2018-2023 Honda O...",
+          "titleHebrew": "8 יחידות רפידות בלם דיסק קרמיות קדמיות ואחוריות החלפה להונדה אופל 2018-2023",
+          "image": "https://i.ebayimg.com/images/g/H4MAAOSwJMZoGmBb/s-l225.jpg",
+          "price": 51.45,
+          "currency": "USD",
+          "priceILS": 174.93,
+          "id": "v1|365586085690|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Shipping: $23.19",
+          "deliveryPhrase": null
+        }
+      ],
+      "timestamp": "2025-10-17T17:01:24.488Z"
+    },
+    {
+      "query": "Honda Civic Brake Pads",
+      "cleanSearch": "HONDA CIVIC 2018 brake pads R18Z1",
+      "latency": 1532,
+      "error": "\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\n\u001b[1mMatcher error\u001b[22m: \u001b[31mreceived\u001b[39m value must be a number or bigint\n\nReceived has value: \u001b[31mundefined\u001b[39m",
+      "timestamp": "2025-10-17T17:01:24.491Z"
     },
     {
       "query": "Kia Sportage Sensor",
       "cleanSearch": "KIA SPORTAGE 2017 sensor G4FJ",
-      "latency": 406,
-      "error": "eBay OAuth token request failed",
-      "errorCode": "SERVICE_UNAVAILABLE",
-      "timestamp": "2025-10-13T14:34:33.426Z"
+      "latency": 739,
+      "itemCount": 2,
+      "telemetry": {
+        "service": "ebay_official_api",
+        "cleanSearchLength": 29,
+        "country": "IL",
+        "page": 1,
+        "latencyMs": 738,
+        "timestamp": "2025-10-17T17:01:25.233Z",
+        "marketplace": "EBAY_US",
+        "deliveryCountry": "IL",
+        "language": "he-IL"
+      },
+      "items": [
+        {
+          "url": "https://www.ebay.com/itm/297510165943?_skw=KIA+SPORTAGE+2017+sensor+G4FJ&hash=item4544fcddb7:g:lvkAAeSwD~5ojHK0&amdata=enc%3AAQAKAAAA8PeG5RIuIyokJHJy903%2F5Ua9rSYQfOi7qJ1IIss%2FQSqVAixSz7Rfdfi4GhksMjFR0RxZHLWEUbj4r9gyxJFIY9LjyWkKt0GOznV9Va1sMzffJ%2FvGM6kpg0JxsY0D8B8QZBURI3pg7YNsFklWlPhs7hVugThL7oMvY7Ant%2FDJUhPvdK4g304S11Ny0mVnnW0F8H5G7iigW63bZE54i%2BwOodtd95vK9yJXhGUtMuo0sHdcTiV%2F5RJ1GiFsAj1FoF9Y5eCgr4s8gwF6gxgKqdXyY%2BrD9Q28BnIHNKqj1gqbiRNTKRECYaYRGGNZRCAdwqZIRw%3D%3D",
+          "title": "Kia Sportage 2017 Petrol 130kW Air Pressure Sensor 393002G000 AMD203006",
+          "titleHebrew": "קיה ספורטאז' 2017 בנזין 130kW חיישן לחץ אוויר 393002G000 AMD203006",
+          "image": "https://i.ebayimg.com/images/g/lvkAAeSwD~5ojHK0/s-l225.jpg",
+          "price": 23.37,
+          "currency": "USD",
+          "priceILS": 79.46,
+          "id": "v1|297510165943|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Shipping: $45.58",
+          "deliveryPhrase": null
+        },
+        {
+          "url": "https://www.ebay.com/itm/197077571673?fits=Year%3A2017%7CModel%3ASportage%7CMake%3AKia&_skw=KIA+SPORTAGE+2017+sensor+G4FJ&hash=item2de2bd1859:g:w1oAAeSwYEdnx6T6&amdata=enc%3AAQAKAAABAPeG5RIuIyokJHJy903%2F5UYXcQKsaR%2Bev1yaqGVhY2XPH894lHRAf7DkgJmIICGs1r3IhHP1RjNoFwuJYDPQJgUj9UVXJGZIA5RPb2sZPA1iA%2BTnrVNzncDkFGiJ4hEl0Eko5336BolsBOwaG8EBsQvx48aBOkbwl5u%2Bx6oGklLMoVHPuHiPOx642Bq%2F1IHf%2FtwnUFHBX6evUDxJ0kk55YRI9c814lLrnu6BSv%2B8VxQtxC4yyLx3nkStPmMJ5RaLFHlLNL9KtPz1FCBpLSiMaSMnQAlM%2BsDHKuHwoF16414gqK2R2Lse34R6aJREEp3YphBAQ9fMLZkdqn%2BLJB8n3yc%3D",
+          "title": "BRAKE LIGHT SWITCH V52-73-0025 FOR HYUNDAI ix20 i30 GENESIS GRAND/SANTA/FÉ/EUR  ",
+          "titleHebrew": "מתג אור בלם V52-73-0025 עבור יונדאי ix20 i30 ג'נסיס גרנד/סנטה/פֶּה/אייר",
+          "image": "https://i.ebayimg.com/images/g/w1oAAeSwYEdnx6T6/s-l225.jpg",
+          "price": 54.36,
+          "currency": "USD",
+          "priceILS": 184.82,
+          "id": "v1|197077571673|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Free shipping available",
+          "deliveryPhrase": null
+        }
+      ],
+      "timestamp": "2025-10-17T17:01:25.234Z"
+    },
+    {
+      "query": "Kia Sportage Sensor",
+      "cleanSearch": "KIA SPORTAGE 2017 sensor G4FJ",
+      "latency": 741,
+      "error": "\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\n\u001b[1mMatcher error\u001b[22m: \u001b[31mreceived\u001b[39m value must be a number or bigint\n\nReceived has value: \u001b[31mundefined\u001b[39m",
+      "timestamp": "2025-10-17T17:01:25.236Z"
     },
     {
       "query": "Toyota Corolla Air Filter",
       "cleanSearch": "TOYOTA COROLLA 2016 air filter 1ZR",
-      "latency": 482,
-      "error": "eBay OAuth token request failed",
-      "errorCode": "SERVICE_UNAVAILABLE",
-      "timestamp": "2025-10-13T14:34:33.910Z"
+      "latency": 943,
+      "itemCount": 13,
+      "telemetry": {
+        "service": "ebay_official_api",
+        "cleanSearchLength": 34,
+        "country": "IL",
+        "page": 1,
+        "latencyMs": 942,
+        "timestamp": "2025-10-17T17:01:26.179Z",
+        "marketplace": "EBAY_US",
+        "deliveryCountry": "IL",
+        "language": "he-IL"
+      },
+      "items": [
+        {
+          "url": "https://www.ebay.com/itm/365767875816?_skw=TOYOTA+COROLLA+2016+air+filter+1ZR&hash=item552976dce8:g:G3QAAeSwEGZo5k27&amdata=enc%3AAQAKAAABAPeG5RIuIyokJHJy903%2F5UY3FRC3VSu%2F6x1RklWOqFOzsGJ4YCPUmCHngeeswzcwi%2B1nIn%2BLacUA%2F3uZMCYCzEqBrlDcW797XC%2FWJY7PsPplEtG47PiSOdE2URSVfpyT1L%2Bm5L7ixaWcKkGWY6%2BsOME02gohr%2BZZI2WyQTMxfClWVIleSbG%2BQvHGoCVFQpem7r4yMYh%2FpxZAX02lceD3q7OJqNzrARxKFVGlPOa7u6Wuq7d1V4ebH%2BP1HZvtwx6RIfpjOapj8PVCYXqM6jEMqpRE3wKjkWVsmUnTMBhJSaooE6jq8FL9tlmUZ9cHIrMp2s5VWzNKRjt6wJ9ZfjPpZXQ%3D",
+          "title": "Cabin Air Filter DENSO TOYOTA COROLLA Sedans (_E12_) 1.4 VVT-i (ZZE120_, ZZE1...",
+          "titleHebrew": "פילטר אוויר לתא הנוסעים DENSO טויוטה קורולה סדאן (_E12_) 1.4 VVT-i (ZZE120_, ZZE1...",
+          "image": "https://i.ebayimg.com/images/g/G3QAAeSwEGZo5k27/s-l225.jpg",
+          "price": 18.02,
+          "currency": "USD",
+          "priceILS": 61.27,
+          "id": "v1|365767875816|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Shipping: $25.18",
+          "deliveryPhrase": null
+        },
+        {
+          "url": "https://www.ebay.com/itm/365702778404?_skw=TOYOTA+COROLLA+2016+air+filter+1ZR&hash=item5525958e24:g:wW8AAeSwh7do3EAg&amdata=enc%3AAQAKAAABAPeG5RIuIyokJHJy903%2F5Uatg81huovmeM%2FZqlFATrigbzCigtZ4lJC5uynjf1AO9c8ZcrSaHIVjRaXC9Nk0oldAyKJsmBCq04s2uBVF8mv8SWgcHTEIJALl1DWDS%2B5imvdbdc1SFIvcVE8CXcMalZ7x1nEaVZzDFyJUx7fSkHxrAp2aWVoyoHOlWufYW994jY5LTR7E44TvoTL0r0HDd0RHqxYHgo7WLbkTsEQ9ky38k9oZGZ27aDZucuxWE2iugtKBjPJJto0QPcCbajnHMtK%2FOVucPei0EcnyZML8FezDCa6EE2%2BaBZDo8j70hBPD2B2VfKeMlad6gXUGS6AlJrE%3D",
+          "title": "Air filter DENSO TOYOTA COROLLA Sedans (_E12_) 1.4 VVT-i (ZZE120_, ZZE120R) D...",
+          "titleHebrew": "פילטר אוויר דנסו טויוטה קורולה סדאן (_E12_) 1.4 VVT-i (ZZE120_, ZZE120R)...",
+          "image": "https://i.ebayimg.com/images/g/wW8AAeSwh7do3EAg/s-l225.jpg",
+          "price": 19.41,
+          "currency": "USD",
+          "priceILS": 65.99,
+          "id": "v1|365702778404|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Shipping: $28.42",
+          "deliveryPhrase": null
+        },
+        {
+          "url": "https://www.ebay.com/itm/317393862958?_skw=TOYOTA+COROLLA+2016+air+filter+1ZR&hash=item49e626012e:g:B1UAAeSwyqlo6E-R&amdata=enc%3AAQAKAAABAPeG5RIuIyokJHJy903%2F5UY2%2BzZbRo%2BzRGN2963rWGU8ZjkWmOwl7JHmFtvBr%2F5V6Lw1sVdgIx2eE4EqPj%2FMjYd4QdsLpptQLpTA8UC%2FdFSGLXn1YoamAdM2LNg51DTNZ%2FW%2Bxv1w9qnmQ6NT4y00uWLPmhvehrz33ftNLGnkiyeiqu98oauBUqp0yMaoDNMEhqYIh3adA1a6sWnHSq8CH0SxLARdqEOaVTCDNWr1IeqRNzdDnVGiQLloEnxNa1550InITMZEAAngDU5CkBklQWjxo8avk2kQjzgSSJoP2qW4ACtAaKKdqlLupRYShERXUYU44xOYS210rJMle115W5Y%3D",
+          "title": "Genuine OEM Multi Engine Air Filter Compatible with Toyota and Other Brands",
+          "titleHebrew": "מסנן אוויר רב-מנועי מקורי של OEM, תואם לטויוטה ולמותגים אחרים",
+          "image": "https://i.ebayimg.com/images/g/B1UAAeSwyqlo6E-R/s-l225.jpg",
+          "price": 37.59,
+          "currency": "USD",
+          "priceILS": 127.81,
+          "id": "v1|317393862958|0",
+          "source": "ebay",
+          "deliveryCountry": "IL",
+          "shipsToIsrael": false,
+          "shippingStatus": "Shipping: $22.79",
+          "deliveryPhrase": null
+        }
+      ],
+      "timestamp": "2025-10-17T17:01:26.180Z"
+    },
+    {
+      "query": "Toyota Corolla Air Filter",
+      "cleanSearch": "TOYOTA COROLLA 2016 air filter 1ZR",
+      "latency": 944,
+      "error": "\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThanOrEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\n\u001b[1mMatcher error\u001b[22m: \u001b[31mreceived\u001b[39m value must be a number or bigint\n\nReceived has value: \u001b[31mundefined\u001b[39m",
+      "timestamp": "2025-10-17T17:01:26.181Z"
     }
   ]
 }

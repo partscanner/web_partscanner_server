@@ -1,36 +1,83 @@
 /**
- * Test Environment Setup for eBay Tests
+ * Jest Setup - Environment Variable Loading
  * 
- * IMPORTANT: This file must be imported FIRST in any test file that uses EbayService.
+ * Loads environment variables from .env and .env.test.local before tests run.
+ * Provides fallbacks and masking utilities for test diagnostics.
  * 
- * Reason: ESM modules are evaluated at import time. The service configuration
- * in src/config/env.js reads environment variables during module initialization.
- * Setting env vars in beforeEach() is too late.
- * 
- * Usage:
- *   import './tests/helpers/setup-ebay-env.js'; // FIRST import
- *   import * as EbayService from '../src/services/EbayService.official.js';
+ * This setup file runs BEFORE any modules are loaded, ensuring environment
+ * variables are available to all test suites.
  */
 
-// Set eBay service environment variables BEFORE any imports
-process.env.MARKET_EBAY_ENABLED = 'true';
+import path from 'path';
+import dotenv from 'dotenv';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
 
-// Official eBay API credentials
-process.env.EBAY_CLIENT_ID = 'test_client_id_mock';
-process.env.EBAY_CLIENT_SECRET = 'test_client_secret_mock';
-process.env.EBAY_MARKETPLACE_ID = 'EBAY_US';
-process.env.EBAY_DELIVERY_COUNTRY = 'IL';
-process.env.EBAY_LANGUAGE = 'he-IL';
-process.env.EBAY_TIMEOUT_MS = '5000';
-process.env.EBAY_RETRIES = '1';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
-// Legacy RapidAPI key (still checked by env.js for enable flag)
-// This is a mock value for testing purposes
-process.env.EBAY_RAPIDAPI_KEY = 'mock_rapidapi_key_for_tests';
+// Load environment variables in order of precedence
+// 1. Load main .env file
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
-// Disable Google Translate for unit tests (faster, deterministic)
-process.env.GOOGLE_TRANSLATE_ENABLED = 'false';
+// 2. Load test-specific overrides (if exists)
+dotenv.config({ path: path.resolve(__dirname, '../../.env.test.local') });
 
-// Ensure this is treated as an ES module
-export {};
+/**
+ * Mask sensitive values for safe logging in tests
+ * @param {string} value - Environment variable value
+ * @returns {string} Masked value showing only last 4 characters
+ */
+function maskSensitiveValue(value) {
+  if (!value || typeof value !== 'string' || value.length < 4) {
+    return 'NOT_SET';
+  }
+  return `***${value.slice(-4)}`;
+}
 
+/**
+ * Check if eBay credentials are available for live testing
+ * @returns {Object} Credential availability status
+ */
+function checkEbayCredentials() {
+  return {
+    hasClientId: Boolean(process.env.EBAY_CLIENT_ID),
+    hasClientSecret: Boolean(process.env.EBAY_CLIENT_SECRET),
+    clientIdMasked: maskSensitiveValue(process.env.EBAY_CLIENT_ID),
+    clientSecretMasked: maskSensitiveValue(process.env.EBAY_CLIENT_SECRET),
+    marketplaceId: process.env.EBAY_MARKETPLACE_ID || 'NOT_SET',
+    deliveryCountry: process.env.EBAY_DELIVERY_COUNTRY || 'NOT_SET',
+    language: process.env.EBAY_LANGUAGE || 'NOT_SET',
+    enabled: process.env.MARKET_EBAY_ENABLED || 'NOT_SET',
+  };
+}
+
+// Log environment status for test debugging (without secrets)
+const ebayStatus = checkEbayCredentials();
+console.log('[TEST-SETUP] eBay Test Environment Status:');
+console.log(`  MARKET_EBAY_ENABLED: ${ebayStatus.enabled}`);
+console.log(`  EBAY_CLIENT_ID: ${ebayStatus.clientIdMasked}`);
+console.log(`  EBAY_CLIENT_SECRET: ${ebayStatus.clientSecretMasked}`);
+console.log(`  EBAY_MARKETPLACE_ID: ${ebayStatus.marketplaceId}`);
+console.log(`  EBAY_DELIVERY_COUNTRY: ${ebayStatus.deliveryCountry}`);
+console.log(`  EBAY_LANGUAGE: ${ebayStatus.language}`);
+
+// Set global test utilities
+global.EBAY_TEST_UTILS = {
+  maskSensitiveValue,
+  checkEbayCredentials,
+  hasValidCredentials: ebayStatus.hasClientId && ebayStatus.hasClientSecret,
+};
+
+// Set test-specific environment defaults
+if (!process.env.NODE_ENV) {
+  process.env.NODE_ENV = 'test';
+}
+
+// Ensure required timeout for eBay API tests
+if (!process.env.EBAY_TIMEOUT_MS) {
+  process.env.EBAY_TIMEOUT_MS = '15000'; // 15 second default for tests
+}
+
+console.log('[TEST-SETUP] Environment variables loaded successfully');
+console.log(`[TEST-SETUP] eBay credentials available: ${global.EBAY_TEST_UTILS.hasValidCredentials ? 'YES' : 'NO'}`);

@@ -32,7 +32,7 @@ export default {
   testTimeout: 10000,
 
   // Setup files - runs BEFORE any module is loaded
-  setupFiles: ['<rootDir>/tests/helpers/setup-ebay-env.js'],
+  setupFiles: ['<rootDir>/tests/setup/loadEnv.mjs'],
 
   // Module paths
   moduleDirectories: ['node_modules', 'src'],

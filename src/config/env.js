@@ -147,24 +147,25 @@ const config = {
     conditionDefault: optional(process.env.AMAZON_CONDITION_DEFAULT, 'ALL'),
   },
 
-  // eBay configuration
+  // eBay Official API configuration  
   ebay: {
     enabled: bool(process.env.MARKET_EBAY_ENABLED, true),
-    apiKey: optional(process.env.EBAY_RAPIDAPI_KEY, ''),
-    host: optional(process.env.EBAY_RAPIDAPI_HOST, 'real-time-ebay-data.p.rapidapi.com'),
-    baseUrl: optional(
-      process.env.EBAY_RAPIDAPI_BASE_URL,
-      'https://real-time-ebay-data.p.rapidapi.com'
-    ),
+    // OAuth Client Credentials
+    clientId: optional(process.env.EBAY_CLIENT_ID, '').trim(),
+    clientSecret: optional(process.env.EBAY_CLIENT_SECRET, '').trim(),
+    // Official API endpoints
+    baseUrl: 'https://api.ebay.com',
+    tokenUrl: 'https://api.ebay.com/identity/v1/oauth2/token',
+    scope: 'https://api.ebay.com/oauth/api_scope',
+    // Localization & marketplace settings
+    marketplaceId: optional(process.env.EBAY_MARKETPLACE_ID, 'EBAY_US').trim(),
+    deliveryCountry: optional(process.env.EBAY_DELIVERY_COUNTRY, 'IL').trim(),
+    language: optional(process.env.EBAY_LANGUAGE, 'he-IL').trim(),
+    // Network configuration
     timeoutMs: Number(process.env.EBAY_TIMEOUT_MS) || 10000,
-    retries: 0, // Disabled for eBay to prevent burst requests
-    // Rate limiting configuration
-    rateGapMs: Number(process.env.EBAY_RATELIMIT_MIN_GAP_MS) || 750,
-    maxConcurrency: Number(process.env.EBAY_MAX_CONCURRENCY) || 1,
-    // Single endpoint configuration
-    searchPath: optional(process.env.EBAY_SEARCH_PATH, '/ebay_search'),
-    searchQueryParam: optional(process.env.EBAY_SEARCH_QUERY_PARAM, 'q'),
-    searchLimitParam: optional(process.env.EBAY_SEARCH_LIMIT_PARAM, 'limit'),
+    retries: Number(process.env.EBAY_RETRIES) || 2,
+    targetItems: Number(process.env.EBAY_TARGET_ITEMS) || 15,
+    maxConcurrent: Number(process.env.EBAY_MAX_CONCURRENT) || 10,
   },
 
   // Temu configuration
@@ -255,9 +256,27 @@ if (rainforestKey) {
   console.warn('[CONFIG] ❌ Neither RAINFOREST_API_KEY nor MARKET_AMAZON_API_KEY set - Amazon service disabled');
 }
 
-if (!config.ebay.apiKey) {
+// Diagnostic logging for eBay Official API configuration
+console.log('[CONFIG] eBay Official API Configuration:');
+console.log(`  MARKET_EBAY_ENABLED: ${process.env.MARKET_EBAY_ENABLED}`);
+console.log(`  EBAY_CLIENT_ID: ${config.ebay.clientId ? 'SET (***' + config.ebay.clientId.slice(-4) + ')' : 'NOT SET'}`);
+console.log(`  EBAY_CLIENT_SECRET: ${config.ebay.clientSecret ? 'SET (***' + config.ebay.clientSecret.slice(-4) + ')' : 'NOT SET'}`);
+console.log(`  EBAY_MARKETPLACE_ID: ${config.ebay.marketplaceId}`);
+console.log(`  EBAY_DELIVERY_COUNTRY: ${config.ebay.deliveryCountry}`);
+console.log(`  EBAY_LANGUAGE: ${config.ebay.language}`);
+console.log(`  config.ebay.enabled (before): ${config.ebay.enabled}`);
+
+// Validate Official eBay API credentials
+if (config.ebay.clientId && config.ebay.clientSecret) {
+  // Official eBay API credentials available - keep enabled  
+  console.log(`[CONFIG] ✅ eBay Official API service enabled`);
+  console.log(`  OAuth Token URL: ${config.ebay.tokenUrl}`);
+  console.log(`  Browse API Base: ${config.ebay.baseUrl}`);
+  console.log(`  OAuth Scope: ${config.ebay.scope}`);
+  console.log(`  config.ebay.enabled (after): ${config.ebay.enabled}`);
+} else {
   config.ebay.enabled = false;
-  console.warn('EBAY_RAPIDAPI_KEY not set - eBay service disabled');
+  console.warn('[CONFIG] ❌ eBay Official API credentials (EBAY_CLIENT_ID/EBAY_CLIENT_SECRET) not configured - eBay service disabled');
 }
 
 if (!config.temu.apiKey) {
@@ -281,8 +300,9 @@ if (!config.madeInChina.apiKey) {
   console.warn('MARKET_MADE_IN_CHINA_API_KEY not set - Made-in-China service disabled');
 }
 
-// Validate host/baseURL consistency for all providers
-const providers = ['amazon', 'ebay', 'temu', 'aliexpress', 'madeInChina'];
+// Validate host/baseURL consistency for RapidAPI providers only
+// Note: eBay uses Official API endpoints, no host validation needed
+const providers = ['amazon', 'temu', 'aliexpress', 'madeInChina'];
 for (const providerName of providers) {
   const provider = config[providerName];
   if (provider && provider.enabled) {
@@ -307,11 +327,14 @@ if (config.features.marketDebug) {
     baseUrl: config.amazon.baseUrl,
     keyLast4: maskKey(config.amazon.apiKey),
   });
-  console.log('  eBay:', {
+  console.log('  eBay Official API:', {
     enabled: config.ebay.enabled,
-    host: config.ebay.host,
     baseUrl: config.ebay.baseUrl,
-    keyLast4: maskKey(config.ebay.apiKey),
+    tokenUrl: config.ebay.tokenUrl,
+    marketplaceId: config.ebay.marketplaceId,
+    deliveryCountry: config.ebay.deliveryCountry,
+    language: config.ebay.language,
+    clientIdLast4: maskKey(config.ebay.clientId),
   });
   console.log('  Temu:', {
     enabled: config.temu.enabled,
