@@ -54,6 +54,15 @@ console.log(`  Retries: ${ebayConfig.retries}`);
 console.log(`  Target Items: ${ebayConfig.targetItems}`);
 console.log(`  Max Concurrent: ${ebayConfig.maxConcurrent}`);
 
+// EPN Affiliate tracking status
+if (ebayConfig.epnCampaignId) {
+  console.log('[EBAY-OFFICIAL] 🔗 EPN Affiliate: ENABLED');
+  console.log(`  Campaign ID: ${ebayConfig.epnCampaignId}`);
+  console.log(`  Custom ID: ${ebayConfig.epnCustomId || 'NOT SET (optional)'}`);
+} else {
+  console.log('[EBAY-OFFICIAL] 🔗 EPN Affiliate: DISABLED (no EPN_CAMPAIGN_ID)');
+}
+
 // Validate configuration at startup
 if (!ebayConfig.clientId || !ebayConfig.clientSecret) {
   console.error('[EBAY-OFFICIAL] ❌ Missing OAuth credentials - service will fail');
@@ -328,6 +337,8 @@ const httpClient = withCircuitBreaker(
 
 /**
  * Build proper eBay Browse API headers according to Developer Program specs
+ * Includes EPN affiliate tracking when configured
+ * 
  * @param {string} accessToken - OAuth access token
  * @returns {Object} Headers object for Browse API calls
  */
@@ -341,9 +352,28 @@ function buildBrowseHeaders(accessToken) {
     'Accept-Language': ebayConfig.language,
   };
 
-  // Optional: Contextual buyer location for localized results
+  // Build X-EBAY-C-ENDUSERCTX with multiple context values
+  // Format: key1=value1,key2=value2 (comma-separated, no spaces)
+  const contextParts = [];
+  
+  // Add buyer location context for localized results
   if (ebayConfig.deliveryCountry) {
-    headers['X-EBAY-C-ENDUSERCTX'] = `contextualLocation=${ebayConfig.deliveryCountry}`;
+    contextParts.push(`contextualLocation=${ebayConfig.deliveryCountry}`);
+  }
+  
+  // Add EPN affiliate tracking (if configured)
+  if (ebayConfig.epnCampaignId) {
+    contextParts.push(`affiliateCampaignId=${ebayConfig.epnCampaignId}`);
+    
+    // Optional: Add custom tracking ID for granular attribution
+    if (ebayConfig.epnCustomId) {
+      contextParts.push(`affiliateReferenceId=${ebayConfig.epnCustomId}`);
+    }
+  }
+  
+  // Set combined context header
+  if (contextParts.length > 0) {
+    headers['X-EBAY-C-ENDUSERCTX'] = contextParts.join(',');
   }
 
   return headers;
@@ -380,7 +410,9 @@ async function normalizeEbayItem(item) {
     // Extract core fields from eBay Browse API response
     const itemId = item.itemId || item.legacyItemId || null;
     const title = item.title || '';
-    const url = item.itemWebUrl || null;
+    // Prefer itemAffiliateWebUrl for EPN attribution (returned when affiliate headers sent)
+    // Falls back to itemWebUrl if affiliate tracking not configured
+    const url = item.itemAffiliateWebUrl || item.itemWebUrl || null;
     const image = item.image?.imageUrl || item.thumbnailImages?.[0]?.imageUrl || null;
     
     // ⚠️ CRITICAL: Price must be NUMBER not string (Amazon DTO requirement)

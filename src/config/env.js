@@ -161,6 +161,9 @@ const config = {
     marketplaceId: optional(process.env.EBAY_MARKETPLACE_ID, 'EBAY_US').trim(),
     deliveryCountry: optional(process.env.EBAY_DELIVERY_COUNTRY, 'IL').trim(),
     language: optional(process.env.EBAY_LANGUAGE, 'he-IL').trim(),
+    // EPN Affiliate tracking (optional)
+    epnCampaignId: optional(process.env.EPN_CAMPAIGN_ID, '').trim(),
+    epnCustomId: optional(process.env.EPN_CUSTOM_ID, '').trim(),
     // Network configuration
     timeoutMs: Number(process.env.EBAY_TIMEOUT_MS) || 10000,
     retries: Number(process.env.EBAY_RETRIES) || 2,
