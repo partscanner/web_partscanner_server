@@ -41,7 +41,6 @@ const rainforestConfig = {
   amazonDomain: process.env.AMAZON_DOMAIN || 'amazon.com',
   language: process.env.AMAZON_LANGUAGE || 'en_US',
   deliveryCountry: process.env.AMAZON_DELIVERY_COUNTRY || 'IL',
-  customerLocation: process.env.CUSTOMER_LOCATION || 'Israel',
   currency: process.env.CURRENCY || 'ILS',
   timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for API calls
   retries: Number(process.env.AMAZON_RETRIES) || 2,
@@ -49,8 +48,11 @@ const rainforestConfig = {
   filterShipIsrael: process.env.FILTER_SHIP_ISRAEL === 'true',
   // Diagnostic: Full raw product inspection (temporary)
   debugShippingAnalysis: process.env.DEBUG_SHIPPING_ANALYSIS === 'true',
-  // Zipcode localization (optional)
-  customerZipcode: process.env.RAINFOREST_CUSTOMER_ZIPCODE || null,
+  // Rainforest localization parameters
+  customerLocation: process.env.RAINFOREST_CUSTOMER_LOCATION || null,  // Always-on Israel localization (e.g., 'il')
+  associateId: process.env.RAINFOREST_ASSOCIATE_ID || null,  // Optional Amazon Associates affiliate tag
+  // NOTE: customer_zipcode deprecated for Search requests (conflicts with customer_location)
+  // Use customer_location instead for country-level localization
 };
 
 // Phase 6C: Detect API type (direct Rainforest API vs RapidAPI proxy)
@@ -70,14 +72,21 @@ if (rainforestConfig.enabled && rainforestConfig.apiKey) {
     `[AMAZON-RAINFOREST] Phase 6B – Israel shipping filter: ${rainforestConfig.filterShipIsrael ? 'ENABLED' : 'DISABLED'}`
   );
   
-  // Zipcode localization status
-  if (rainforestConfig.customerZipcode) {
+  // Localization status
+  if (rainforestConfig.customerLocation) {
     console.log(
-      `[AMAZON-RAINFOREST] 📍 Zipcode localization: ENABLED (zipcode = ${rainforestConfig.customerZipcode})`
+      `[AMAZON-RAINFOREST] 📍 Customer location: ${rainforestConfig.customerLocation} (always-on Israel localization)`
     );
   } else {
     console.log(
-      `[AMAZON-RAINFOREST] 📍 Zipcode localization: DISABLED (no RAINFOREST_CUSTOMER_ZIPCODE set)`
+      `[AMAZON-RAINFOREST] 📍 Customer location: NOT SET (no RAINFOREST_CUSTOMER_LOCATION defined)`
+    );
+  }
+  
+  // Associate ID status
+  if (rainforestConfig.associateId) {
+    console.log(
+      `[AMAZON-RAINFOREST] 🔗 Associate ID: configured (Amazon Associates affiliate tracking enabled)`
     );
   }
   
@@ -319,8 +328,9 @@ function createServiceTelemetry(params, startTime) {
     cleanSearchLength: params.cleanSearch?.length || 0,
     country: params.country,
     page: params.page,
-    customerZipcode: rainforestConfig.customerZipcode || null,
-    usedZipcode: Boolean(rainforestConfig.customerZipcode),
+    customerLocation: rainforestConfig.customerLocation || null,
+    usedLocation: Boolean(rainforestConfig.customerLocation),
+    hasAssociateId: Boolean(rainforestConfig.associateId),
   });
 }
 
@@ -379,18 +389,33 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
     queryParams.set('search_term', normalizedCleanSearch);  // Correct parameter name
     queryParams.set('page', String(page));  // Page number
     
-    // Optional: Customer zipcode for localization
-    if (rainforestConfig.customerZipcode) {
-      queryParams.set('customer_zipcode', rainforestConfig.customerZipcode);
+    // NOTE: We intentionally do NOT send 'customer_zipcode' anymore for Search,
+    // because Rainforest treats it as mutually exclusive with customer_location.
+    // We always prefer customer_location for our Israel-targeting use case.
+
+    // Always-on customer_location (if configured)
+    if (rainforestConfig.customerLocation) {
+      queryParams.set('customer_location', rainforestConfig.customerLocation);
       logger.debug(
         {
           service: 'amazon-rainforest',
-          customerZipcode: rainforestConfig.customerZipcode,
+          customerLocation: rainforestConfig.customerLocation,
         },
-        'rainforest:zipcode-localization:enabled'
+        'rainforest:customer_location:enabled'
       );
     }
-    // Note: language and country are optional parameters for filtering/localization
+
+    // Optional associate_id for Amazon Associates affiliate tracking
+    if (rainforestConfig.associateId) {
+      queryParams.set('associate_id', rainforestConfig.associateId);
+      logger.debug(
+        {
+          service: 'amazon-rainforest',
+          associateIdPresent: true,  // Don't log the actual ID
+        },
+        'rainforest:associate_id:enabled'
+      );
+    }
 
     const url = `/request?${queryParams.toString()}`;  // Correct endpoint
 
@@ -722,9 +747,14 @@ async function health() {
     queryParams.set('amazon_domain', rainforestConfig.amazonDomain);
     queryParams.set('page', '1');
     
-    // Include customer_zipcode if configured
-    if (rainforestConfig.customerZipcode) {
-      queryParams.set('customer_zipcode', rainforestConfig.customerZipcode);
+    // Include customer_location if configured (same as production Search requests)
+    if (rainforestConfig.customerLocation) {
+      queryParams.set('customer_location', rainforestConfig.customerLocation);
+    }
+    
+    // Include associate_id if configured (same as production Search requests)
+    if (rainforestConfig.associateId) {
+      queryParams.set('associate_id', rainforestConfig.associateId);
     }
 
     const response = await makeRainforestRequest(`/request?${queryParams.toString()}`);
