@@ -30,6 +30,8 @@ import { convertUSDtoILS } from '../utils/currency.js';
 import { translateToHebrew } from '../utils/translation.js';
 import { normalizeAmazonProduct } from '../utils/normalizeProduct.js';
 import { createTelemetry } from '../utils/telemetry.js';
+import { convertCurrency } from '../utils/currency.js';
+import { replaceMonetaryAmountWithILS } from '../utils/deliveryTextPrice.js';
 
 // Rainforest API configuration from environment
 const rainforestConfig = {
@@ -126,11 +128,12 @@ if (config.features.marketDebug) {
 /**
  * Phase 6B: Detect if product ships to Israel based on Rainforest API delivery fields
  * Analyzes delivery tagline, text, and availability for Israel shipping indicators
+ * Phase 7: Translate delivery texts to Hebrew and convert embedded prices to ILS
  * 
  * @param {Object} item - Raw Rainforest product with delivery/availability data
- * @returns {Object} Shipping detection result
+ * @returns {Promise<Object>} Shipping detection result with Hebrew texts and ILS prices
  */
-function detectIsraelShipping(item) {
+async function detectIsraelShipping(item) {
   // Default result structure
   const result = {
     shipsToIsrael: false,
@@ -188,6 +191,53 @@ function detectIsraelShipping(item) {
     );
   }
 
+  // Phase 7: Convert embedded prices to ILS (before translation)
+  if (result.deliveryPhrase) {
+    try {
+      result.deliveryPhrase = replaceMonetaryAmountWithILS(
+        result.deliveryPhrase,
+        convertCurrency
+      );
+    } catch (error) {
+      logger.warn(
+        {
+          error: error.message,
+          field: 'deliveryPhrase',
+        },
+        'amazon:delivery:price-conversion:failed'
+      );
+    }
+  }
+
+  // Phase 7: Translate delivery texts to Hebrew
+  if (result.deliveryPhrase) {
+    try {
+      result.deliveryPhrase = await translateToHebrew(result.deliveryPhrase);
+    } catch (error) {
+      logger.warn(
+        {
+          error: error.message,
+          field: 'deliveryPhrase',
+        },
+        'amazon:delivery:translation:failed'
+      );
+    }
+  }
+
+  if (result.shippingStatus) {
+    try {
+      result.shippingStatus = await translateToHebrew(result.shippingStatus);
+    } catch (error) {
+      logger.warn(
+        {
+          error: error.message,
+          field: 'shippingStatus',
+        },
+        'amazon:shipping:translation:failed'
+      );
+    }
+  }
+
   return result;
 }
 
@@ -210,7 +260,8 @@ async function normalizeRainforestItem(item) {
     const titleHebrew = title ? await translateToHebrew(title) : '';
 
     // Phase 6B: Detect shipping to Israel
-    const shippingInfo = detectIsraelShipping(item);
+    // Phase 7: Now async for Hebrew translation and ILS conversion
+    const shippingInfo = await detectIsraelShipping(item);
 
     // Use normalizeProduct utility for standardization
     const normalizedProduct = normalizeAmazonProduct(item, {

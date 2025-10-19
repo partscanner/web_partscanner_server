@@ -25,6 +25,7 @@ import { logger } from '../utils/logger.js';
 import { config } from '../config/env.js';
 import { v2 as translateV2 } from '@google-cloud/translate';
 import { convertCurrency } from '../utils/currency.js';
+import { replaceMonetaryAmountWithILS } from '../utils/deliveryTextPrice.js';
 
 // eBay Official API configuration from centralized config
 const ebayConfig = config.ebay;
@@ -456,10 +457,45 @@ async function normalizeEbayItem(item) {
     const freeShipping = shippingCostType === 'FREE' || shippingCost === 0;
 
     // ⚠️ AMAZON DTO COMPATIBILITY: Add required shipping fields to match Amazon structure
-    // For now, set conservative defaults - shipping filter logic can be added later
-    const shipsToIsrael = false; // Conservative default - most eBay items don't ship to Israel
-    const shippingStatus = freeShipping ? 'Free shipping available' : (shippingCost ? `Shipping: $${shippingCost}` : 'Shipping cost unknown');
+    // Phase 7: Translate to Hebrew and convert embedded prices to ILS
+    
+    // Construct shipping status (English)
+    let shippingStatusText = freeShipping 
+      ? 'Free shipping available' 
+      : (shippingCost ? `Shipping: $${shippingCost}` : 'Shipping cost unknown');
+
+    // Convert embedded prices to ILS (before translation)
+    try {
+      shippingStatusText = replaceMonetaryAmountWithILS(
+        shippingStatusText,
+        convertCurrency
+      );
+    } catch (error) {
+      logger.warn(
+        {
+          error: error.message,
+          field: 'shippingStatus',
+        },
+        'ebay:shipping:price-conversion:failed'
+      );
+    }
+
+    // Translate to Hebrew
+    let shippingStatus = shippingStatusText;
+    try {
+      shippingStatus = await translateToHebrew(shippingStatusText);
+    } catch (error) {
+      logger.warn(
+        {
+          error: error.message,
+          field: 'shippingStatus',
+        },
+        'ebay:shipping:translation:failed'
+      );
+    }
+
     const deliveryPhrase = null; // eBay doesn't provide delivery estimates like Amazon
+    const shipsToIsrael = false; // Conservative default - most eBay items don't ship to Israel
 
     return {
       // ⚠️ CANONICAL AMAZON DTO STRUCTURE - DO NOT CHANGE ORDER OR TYPES
