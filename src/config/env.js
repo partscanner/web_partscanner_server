@@ -14,7 +14,6 @@
  *
  * @module config/env
  */
-
 import path from 'path';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
