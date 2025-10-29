@@ -292,9 +292,8 @@ function buildCleanSearch({ maker, model, year, subModel, userQuery, engine }) {
   if (modelNorm) tokens.push(modelNorm);
   if (yearNorm) tokens.push(yearNorm);
   if (subModelNorm) tokens.push(subModelNorm);  // Optional - omit if empty
-  if (userQueryNorm) tokens.push(userQueryNorm);
   if (engineNorm) tokens.push(engineNorm);
-  
+  if (userQueryNorm) tokens.push(userQueryNorm);
   // Join with single spaces and collapse any multiple spaces
   return tokens.join(' ').replace(/\s+/g, ' ').trim();
 }
