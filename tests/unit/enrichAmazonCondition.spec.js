@@ -2,7 +2,6 @@
  * Unit Tests: Amazon Condition Enrichment
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   selectBestOffer,
   extractConditionFromProduct,
@@ -12,8 +11,8 @@ import * as AmazonService from '../../src/services/AmazonService.rainforest.js';
 import { getCache } from '../../src/utils/cache.js';
 
 // Mock dependencies
-vi.mock('../../src/services/AmazonService.rainforest.js');
-vi.mock('../../src/utils/cache.js');
+jest.mock('../../src/services/AmazonService.rainforest.js');
+jest.mock('../../src/utils/cache.js');
 
 describe('AmazonEnrichment - selectBestOffer', () => {
   it('should return null for empty offers array', () => {
@@ -98,14 +97,14 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
 
   beforeEach(() => {
     mockCache = {
-      get: vi.fn(),
-      set: vi.fn(),
+      get: jest.fn(),
+      set: jest.fn(),
     };
-    vi.mocked(getCache).mockReturnValue(mockCache);
+    getCache.mockReturnValue(mockCache);
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
+    jest.clearAllMocks();
   });
 
   it('should skip enrichment when no ASIN', async () => {
@@ -135,7 +134,7 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
 
   it('should fetch and cache on cache miss', async () => {
     mockCache.get.mockResolvedValue(null);
-    vi.mocked(AmazonService.details).mockResolvedValue({
+    AmazonService.details.mockResolvedValue({
       buybox_winner: { condition: 'New' },
       offers: [],
     });
@@ -151,7 +150,7 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
 
   it('should handle API errors gracefully', async () => {
     mockCache.get.mockResolvedValue(null);
-    vi.mocked(AmazonService.details).mockRejectedValue(new Error('API timeout'));
+    AmazonService.details.mockRejectedValue(new Error('API timeout'));
 
     const item = { asin: 'B08N5WRWNW', id: 'test-1', metadata: {} };
     const result = await enrichSingleItem(item);
@@ -162,7 +161,7 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
 
   it('should normalize condition from offers', async () => {
     mockCache.get.mockResolvedValue(null);
-    vi.mocked(AmazonService.details).mockResolvedValue({
+    AmazonService.details.mockResolvedValue({
       offers: [
         { condition: 'Used - Like New', price: { value: 20 } },
       ],
