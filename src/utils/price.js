@@ -10,7 +10,7 @@
  * @module utils/price
  */
 
-const { logger } = require('./logger');
+import { logger } from './logger.js';
 
 /**
  * Parse price information from various upstream formats
@@ -208,7 +208,7 @@ function formatPrice(priceValue, currency) {
 // - eBay: May use currentPrice/buyItNowPrice fields, various currency formats
 // - Temu: May use price_str, min_price, currency fields separately
 
-module.exports = {
+export {
   parsePrice,
   parseNumericValue,
   extractCurrency,
