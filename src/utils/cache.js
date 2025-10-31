@@ -21,7 +21,7 @@
  * @module utils/cache
  */
 
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 /**
  * In-memory cache with TTL support
@@ -336,7 +336,7 @@ async function invalidateByVersion(cache, versions) {
   return 0; // Placeholder - no invalidation yet
 }
 
-module.exports = {
+export {
   getCache,
   makeCacheKey,
   makeVettingCacheKey,

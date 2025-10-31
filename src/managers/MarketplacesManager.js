@@ -26,6 +26,7 @@
 import { logger } from '../utils/logger.js';
 import { finalizeCleanSearch } from '../utils/cleanSearch.js';
 import { normalizeCondition } from '../utils/price.js';
+import { enrichAmazonConditions } from '../services/AmazonEnrichment.js';
 
 // Phase 2: Legacy service imports (commented for API migration)
 // import * as AmazonService from '../services/AmazonService.js';
@@ -492,6 +493,49 @@ async function aggregateMarketplaces(payload) {
     },
     'marketplaces-manager:aggregate:completed'
   );
+
+  // Enrich Amazon items with condition data (if enabled)
+  if (config.amazonEnrichment?.enabled && results.amazon?.length > 0) {
+    try {
+      logger.debug(
+        {
+          correlationId,
+          amazonItems: results.amazon.length,
+          enrichmentConfig: {
+            topN: config.amazonEnrichment.topN,
+            concurrency: config.amazonEnrichment.concurrency,
+          }
+        },
+        'marketplaces-manager:enriching-amazon-conditions'
+      );
+
+      results.amazon = await enrichAmazonConditions(results.amazon, {
+        topN: config.amazonEnrichment.topN,
+        concurrency: config.amazonEnrichment.concurrency,
+        timeout: config.amazonEnrichment.timeout,
+        cacheTTL: config.amazonEnrichment.cacheTTL,
+        correlationId,
+      });
+
+      logger.info(
+        {
+          correlationId,
+          amazonItemsEnriched: results.amazon.length,
+        },
+        'marketplaces-manager:amazon-enrichment-complete'
+      );
+    } catch (error) {
+      // Log error but don't fail the entire response
+      logger.error(
+        {
+          correlationId,
+          error: error.message,
+          stack: error.stack,
+        },
+        'marketplaces-manager:amazon-enrichment-error'
+      );
+    }
+  }
 
   return {
     results,
