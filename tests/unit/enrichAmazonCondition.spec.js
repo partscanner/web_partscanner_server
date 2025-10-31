@@ -2,17 +2,34 @@
  * Unit Tests: Amazon Condition Enrichment
  */
 
-import {
+import { jest } from '@jest/globals';
+
+// Mock dependencies BEFORE importing modules
+jest.mock('../../src/services/AmazonService.rainforest.js', () => ({
+  details: jest.fn(),
+}));
+
+jest.mock('../../src/utils/cache.js', () => ({
+  getCache: jest.fn(),
+}));
+
+jest.mock('../../src/utils/logger.js', () => ({
+  logger: {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  }
+}));
+
+// Import AFTER mocking
+const {
   selectBestOffer,
   extractConditionFromProduct,
   enrichSingleItem,
-} from '../../src/services/AmazonEnrichment.js';
-import * as AmazonService from '../../src/services/AmazonService.rainforest.js';
-import { getCache } from '../../src/utils/cache.js';
-
-// Mock dependencies
-jest.mock('../../src/services/AmazonService.rainforest.js');
-jest.mock('../../src/utils/cache.js');
+} = await import('../../src/services/AmazonEnrichment.js');
+const AmazonService = await import('../../src/services/AmazonService.rainforest.js');
+const { getCache } = await import('../../src/utils/cache.js');
 
 describe('AmazonEnrichment - selectBestOffer', () => {
   it('should return null for empty offers array', () => {
