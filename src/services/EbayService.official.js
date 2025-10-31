@@ -26,6 +26,7 @@ import { config } from '../config/env.js';
 import { v2 as translateV2 } from '@google-cloud/translate';
 import { convertCurrency } from '../utils/currency.js';
 import { replaceMonetaryAmountWithILS } from '../utils/deliveryTextPrice.js';
+import { normalizeCondition } from '../utils/price.js';
 
 // eBay Official API configuration from centralized config
 const ebayConfig = config.ebay;
@@ -421,7 +422,8 @@ async function normalizeEbayItem(item) {
     const price = rawPrice ? (typeof rawPrice === 'number' ? rawPrice : parseFloat(rawPrice)) : null;
     
     const currency = item.price?.currency || item.currentBidPrice?.currency || 'USD';
-    const condition = item.condition || item.conditionId || null;
+    const rawCondition = item.condition || item.conditionId || null;
+    const condition = normalizeCondition(rawCondition);
     const seller = item.seller?.username || null;
     
     // ⚠️ CRITICAL: sellerRating must be NUMBER not string (Amazon DTO requirement)
@@ -514,6 +516,12 @@ async function normalizeEbayItem(item) {
       shipsToIsrael,         // boolean ⚠️ NOT missing
       shippingStatus,        // string ⚠️ NOT missing  
       deliveryPhrase,        // string|null ⚠️ NOT missing
+      condition,             // string|null - Normalized condition
+
+      // Backward compatibility: Keep metadata.condition for one release cycle
+      metadata: {
+        condition: rawCondition, // DEPRECATED: Use top-level condition instead
+      },
     };
   } catch (error) {
     logger.warn(

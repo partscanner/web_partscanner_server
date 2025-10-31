@@ -32,6 +32,7 @@ import { normalizeAmazonProduct } from '../utils/normalizeProduct.js';
 import { createTelemetry } from '../utils/telemetry.js';
 import { convertCurrency } from '../utils/currency.js';
 import { replaceMonetaryAmountWithILS } from '../utils/deliveryTextPrice.js';
+import { normalizeCondition } from '../utils/price.js';
 
 // Rainforest API configuration from environment
 const rainforestConfig = {
@@ -263,10 +264,19 @@ async function normalizeRainforestItem(item) {
     // Phase 7: Now async for Hebrew translation and ILS conversion
     const shippingInfo = await detectIsraelShipping(item);
 
+    // Extract condition from various possible API locations
+    const rawCondition = 
+      item.condition || 
+      item.buybox_winner?.condition || 
+      item.offers?.[0]?.condition || 
+      null;
+    const condition = normalizeCondition(rawCondition);
+
     // Use normalizeProduct utility for standardization
     const normalizedProduct = normalizeAmazonProduct(item, {
       titleHebrew,
       deliveryCountry: rainforestConfig.deliveryCountry,
+      condition,
     });
 
     // Add shipping detection fields (Phase 6B)

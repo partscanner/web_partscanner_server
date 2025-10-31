@@ -161,6 +161,7 @@ function parseRating(rating) {
 
 /**
  * Normalize item condition to standard values
+ * Canonical outputs: 'new', 'used', 'refurbished', 'open-box', 'for-parts', or null
  * @param {string} condition - Raw condition string from provider
  * @returns {string|null} Standardized condition or null
  */
@@ -171,11 +172,14 @@ function normalizeCondition(condition) {
 
   // Standard condition mappings - check exact matches and common patterns
   if (lower === 'new' || lower === 'brand new') return 'new';
-  if (lower.includes('used') && !lower.includes('like')) return 'used';
+  if (lower.includes('used')) return 'used';
   if (lower.includes('refurb') || lower.includes('renewed')) return 'refurbished';
+  if (lower.includes('open') && lower.includes('box')) return 'open-box';
+  if (lower.includes('parts') || lower.includes('not working')) return 'for-parts';
   
-  // Return original if no standard match (preserve provider-specific conditions)
-  return condition.trim();
+  // Return null for ambiguous/unknown values (never "unknown" string)
+  logger.debug({ rawCondition: condition }, 'Unknown condition value, returning null');
+  return null;
 }
 
 /**

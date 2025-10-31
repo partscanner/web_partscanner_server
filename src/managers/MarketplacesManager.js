@@ -25,6 +25,7 @@
 
 import { logger } from '../utils/logger.js';
 import { finalizeCleanSearch } from '../utils/cleanSearch.js';
+import { normalizeCondition } from '../utils/price.js';
 
 // Phase 2: Legacy service imports (commented for API migration)
 // import * as AmazonService from '../services/AmazonService.js';
@@ -82,7 +83,7 @@ function normalizeProviderItem(item, source) {
   }
 
   // Legacy normalization for services that don't use utility modules yet
-  let url, title, image, price, currency, itemId;
+  let url, title, image, price, currency, itemId, condition;
 
   switch (source) {
     case 'amazon':
@@ -92,6 +93,7 @@ function normalizeProviderItem(item, source) {
       price = item.product_price || item.price;
       currency = item.currency || 'USD';
       itemId = item.asin || item.id;
+      condition = item.condition || null;
       break;
 
     case 'ebay':
@@ -101,6 +103,7 @@ function normalizeProviderItem(item, source) {
       price = item.price || item.current_price || item.sale_price;
       currency = item.currency || 'USD';
       itemId = item.itemId || item.id;
+      condition = item.condition || null;
       break;
     case 'madeinchina':
       url = item.product_url || item.url || item.link;
@@ -109,6 +112,7 @@ function normalizeProviderItem(item, source) {
       price = item.product_price || item.price;
       currency = 'USD'; // Made-in-China typically uses USD
       itemId = item.product_id || item.id;
+      condition = item.condition || null;
       break;
 
     default:
@@ -119,6 +123,7 @@ function normalizeProviderItem(item, source) {
       price = item.price || item.product_price;
       currency = item.currency || 'USD';
       itemId = item.id || item.asin || item.itemId;
+      condition = item.condition || null;
   }
 
   // Validate that we have minimum required fields
@@ -131,6 +136,9 @@ function normalizeProviderItem(item, source) {
     return null;
   }
 
+  // Normalize condition
+  const normalizedCondition = normalizeCondition(condition);
+
   return {
     url: url,
     title: String(title).trim() || 'No title',
@@ -139,6 +147,7 @@ function normalizeProviderItem(item, source) {
     currency: currency || 'USD',
     id: itemId || null,
     source: source,
+    condition: normalizedCondition,
   };
 }
 
