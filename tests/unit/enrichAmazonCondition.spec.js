@@ -4,13 +4,22 @@
 
 import { jest } from '@jest/globals';
 
+// Create mock functions at module scope
+const mockDetails = jest.fn();
+
 // Mock dependencies BEFORE importing modules
 jest.mock('../../src/services/AmazonService.rainforest.js', () => ({
-  details: jest.fn(),
+  details: mockDetails,
 }));
 
+// Create a mock cache instance that will be returned by getCache
+const mockCacheInstance = {
+  get: jest.fn(),
+  set: jest.fn(),
+};
+
 jest.mock('../../src/utils/cache.js', () => ({
-  getCache: jest.fn(),
+  getCache: jest.fn(() => mockCacheInstance),
 }));
 
 jest.mock('../../src/utils/logger.js', () => ({
@@ -162,14 +171,11 @@ describe('AmazonEnrichment - extractConditionFromProduct', () => {
 });
 
 describe('AmazonEnrichment - enrichSingleItem', () => {
-  let mockCache;
-
   beforeEach(() => {
-    mockCache = {
-      get: jest.fn(),
-      set: jest.fn(),
-    };
-    getCache.mockReturnValue(mockCache);
+    // Reset mock calls before each test
+    mockCacheInstance.get.mockReset();
+    mockCacheInstance.set.mockReset();
+    mockDetails.mockReset();
   });
 
   afterEach(() => {
@@ -182,11 +188,11 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
     
     expect(result.condition).toBeNull();
     expect(result.metadata.conditionSource).toBe('none');
-    expect(mockCache.get).not.toHaveBeenCalled();
+    expect(mockCacheInstance.get).not.toHaveBeenCalled();
   });
 
   it('should use cached data when available', async () => {
-    mockCache.get.mockResolvedValue({
+    mockCacheInstance.get.mockResolvedValue({
       condition: 'new',
       rawCondition: 'New',
       source: 'buybox',
@@ -198,12 +204,12 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
     expect(result.condition).toBe('new');
     expect(result.metadata.conditionRaw).toBe('New');
     expect(result.metadata.conditionSource).toBe('buybox');
-    expect(mockCache.get).toHaveBeenCalledWith(expect.stringContaining('B08N5WRWNW'));
+    expect(mockCacheInstance.get).toHaveBeenCalledWith(expect.stringContaining('B08N5WRWNW'));
   });
 
   it('should fetch and cache on cache miss', async () => {
-    mockCache.get.mockResolvedValue(null);
-    AmazonService.details.mockResolvedValue({
+    mockCacheInstance.get.mockResolvedValue(null);
+    mockDetails.mockResolvedValue({
       buybox_winner: { condition: 'New' },
       offers: [],
     });
@@ -214,12 +220,12 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
     expect(result.condition).toBe('new');
     expect(result.metadata.conditionRaw).toBe('New');
     expect(result.metadata.conditionSource).toBe('buybox');
-    expect(mockCache.set).toHaveBeenCalled();
+    expect(mockCacheInstance.set).toHaveBeenCalled();
   });
 
   it('should handle API errors gracefully', async () => {
-    mockCache.get.mockResolvedValue(null);
-    AmazonService.details.mockRejectedValue(new Error('API timeout'));
+    mockCacheInstance.get.mockResolvedValue(null);
+    mockDetails.mockRejectedValue(new Error('API timeout'));
 
     const item = { asin: 'B08N5WRWNW', id: 'test-1', metadata: {} };
     const result = await enrichSingleItem(item);
@@ -229,8 +235,8 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
   });
 
   it('should normalize condition from offers', async () => {
-    mockCache.get.mockResolvedValue(null);
-    AmazonService.details.mockResolvedValue({
+    mockCacheInstance.get.mockResolvedValue(null);
+    mockDetails.mockResolvedValue({
       offers: [
         { condition: 'Used - Like New', price: { value: 20 } },
       ],
@@ -245,8 +251,8 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
   });
 
   it('should resolve ASIN from id when asin field missing', async () => {
-    mockCache.get.mockResolvedValue(null);
-    AmazonService.details.mockResolvedValue({
+    mockCacheInstance.get.mockResolvedValue(null);
+    mockDetails.mockResolvedValue({
       buybox_winner: { condition: 'New' },
       offers: [],
     });
@@ -259,7 +265,7 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
     expect(result.metadata.conditionRaw).toBe('New');
     expect(result.metadata.conditionSource).toBe('buybox');
     // Verify details was called with the resolved ASIN
-    expect(AmazonService.details).toHaveBeenCalledWith(
+    expect(mockDetails).toHaveBeenCalledWith(
       expect.objectContaining({ asin: 'B0ABCDEF12' })
     );
   });
