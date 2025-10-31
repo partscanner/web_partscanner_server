@@ -168,16 +168,46 @@ function parseRating(rating) {
 function normalizeCondition(condition) {
   if (!condition || typeof condition !== 'string') return null;
 
-  const lower = condition.toLowerCase().trim();
+  // Preprocessing: lowercase, trim, collapse whitespace to single spaces
+  let lower = condition.toLowerCase().replace(/\s+/g, ' ').trim();
 
-  // Standard condition mappings - check exact matches and common patterns
-  if (lower === 'new' || lower === 'brand new') return 'new';
-  if (lower.includes('used')) return 'used';
-  if (lower.includes('refurb') || lower.includes('renewed')) return 'refurbished';
-  if (lower.includes('open') && lower.includes('box')) return 'open-box';
-  if (lower.includes('parts') || lower.includes('not working')) return 'for-parts';
+  // Strip single trailing punctuation if present: ! . , ; :
+  lower = lower.replace(/[!.,;:]$/, '');
+
+  // Precedence order (most specific to least specific):
   
-  // Return null for ambiguous/unknown values (never "unknown" string)
+  // 1. for-parts: Check for parts/non-functional keywords
+  if (lower.includes('parts') || lower.includes('not working') || lower.includes('spares')) {
+    return 'for-parts';
+  }
+
+  // 2. open-box: Check for open box or "new other" patterns
+  if ((lower.includes('open') && lower.includes('box')) || lower.includes('new other') || lower.includes('new with defects')) {
+    return 'open-box';
+  }
+
+  // 3. refurbished: Check for refurb/renewed patterns
+  if (lower.includes('refurb') || lower.includes('renewed')) {
+    return 'refurbished';
+  }
+
+  // 4. new: Exact match for "new" or "brand new" after preprocessing
+  if (lower === 'new' || lower === 'brand new') {
+    return 'new';
+  }
+
+  // 5. used: Check for used/pre-owned and common condition grades
+  // Includes: "used", "pre-owned", "preowned", "very good", "good", "acceptable", "grade a/b/c"
+  // Note: "fair" is considered too ambiguous and returns null
+  if (lower.includes('used') || 
+      lower.includes('pre-owned') || lower.includes('pre owned') || lower.includes('preowned') ||
+      lower === 'very good' || lower === 'good' || lower === 'acceptable' ||
+      lower.includes('grade')) {
+    return 'used';
+  }
+  
+  // 6. ambiguous → null: Everything else (like new, excellent, mint, non-English, etc.)
+  // Never return "unknown" string
   logger.debug({ rawCondition: condition }, 'Unknown condition value, returning null');
   return null;
 }
