@@ -497,9 +497,88 @@ grep "amazon-enrichment:success" logs/app.log | jq '.conditionSource' | sort | u
 
 ---
 
+## Timeout & Retry Configuration (Updated)
+
+### Unified Timeout
+
+The Rainforest service now uses a **unified timeout** that checks multiple environment variables in priority order:
+
+1. `RAINFOREST_TIMEOUT_MS` (specific to Rainforest API) — **Highest priority**
+2. `AMZ_ENRICH_TIMEOUT_MS` (enrichment timeout) — **Fallback**
+3. **Default: 10000ms** (10 seconds)
+
+**Example**:
+```bash
+# Set Rainforest-specific timeout (takes precedence)
+export RAINFOREST_TIMEOUT_MS=12000
+
+# OR use enrichment timeout (applies to all enrichment calls)
+export AMZ_ENRICH_TIMEOUT_MS=10000
+```
+
+### Retry with Exponential Backoff
+
+Added automatic retry logic for transient failures:
+
+**Retryable Errors**:
+- `ECONNABORTED` / `ETIMEDOUT` (timeout errors)
+- HTTP 429 (rate limiting)
+- HTTP 5xx (server errors)
+
+**Retry Strategy**:
+- **Max Attempts**: 2 (configurable via `RAINFOREST_RETRIES`)
+- **Backoff Formula**: `attempt * 300ms + jitter(0-200ms)`
+  - Attempt 1: 300-500ms
+  - Attempt 2: 600-800ms
+- **Jitter**: Randomized delay to prevent thundering herd
+
+**Non-Retryable Errors**:
+- HTTP 4xx (except 429) — Client errors don't benefit from retry
+- Validation errors
+- Authentication errors
+
+**Example Retry Flow**:
+```
+Attempt 1: Request fails with ETIMEDOUT
+  └─ Wait 450ms (300 + 150 jitter)
+  
+Attempt 2: Request succeeds
+  └─ Return result (total: ~10.5s)
+```
+
+### Logging
+
+Enhanced structured logging for retry attempts:
+
+```json
+{
+  "msg": "rainforest:retry:attempt-failed",
+  "attempt": 1,
+  "maxAttempts": 2,
+  "errorName": "Error",
+  "errorCode": "ETIMEDOUT",
+  "status": null,
+  "isRetryable": true
+}
+```
+
+```json
+{
+  "msg": "amazon-enrichment:error",
+  "asin": "B0CX1ST6QF",
+  "attempt": 2,
+  "errorCode": "ETIMEDOUT",
+  "latencyMs": 10450,
+  "apiTimeTaken": 5500,
+  "timeoutMs": 10000
+}
+```
+
+---
+
 ## Status
 
-**✅ HOTFIX APPLIED** — Amazon condition enrichment now handles object formats and has increased timeout.
+**✅ HOTFIX APPLIED** — Amazon condition enrichment now handles object formats, has unified timeout, and automatic retry with backoff.
 
 **Branch**: `feat/condition-dto-field`  
 **Ready for**: Staging deployment & verification  

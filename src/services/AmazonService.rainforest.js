@@ -34,6 +34,13 @@ import { convertCurrency } from '../utils/currency.js';
 import { replaceMonetaryAmountWithILS } from '../utils/deliveryTextPrice.js';
 import { normalizeCondition } from '../utils/price.js';
 
+// Unified timeout configuration: prioritize specific RAINFOREST_TIMEOUT_MS,
+// fallback to AMZ_ENRICH_TIMEOUT_MS (for enrichment), then default
+const unifiedTimeoutMs = 
+  Number(process.env.RAINFOREST_TIMEOUT_MS) || 
+  Number(process.env.AMZ_ENRICH_TIMEOUT_MS) || 
+  10000; // 10 seconds default (handles slow product detail calls ~5-6s)
+
 // Rainforest API configuration from environment
 const rainforestConfig = {
   enabled: config.amazon.enabled, // Use same enable flag as Amazon
@@ -45,8 +52,8 @@ const rainforestConfig = {
   language: process.env.AMAZON_LANGUAGE || 'en_US',
   deliveryCountry: process.env.AMAZON_DELIVERY_COUNTRY || 'IL',
   currency: process.env.CURRENCY || 'ILS',
-  timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for API calls
-  retries: Number(process.env.AMAZON_RETRIES) || 2,
+  timeoutMs: unifiedTimeoutMs,
+  retries: Number(process.env.RAINFOREST_RETRIES) || 2,
   // Phase 6B: Shipping filter
   filterShipIsrael: process.env.FILTER_SHIP_ISRAEL === 'true',
   // Diagnostic: Full raw product inspection (temporary)
@@ -60,6 +67,64 @@ const rainforestConfig = {
 
 // Phase 6C: Detect API type (direct Rainforest API vs RapidAPI proxy)
 const isDirectAPI = !rainforestConfig.host.includes('rapidapi.com');
+
+/**
+ * Retry helper with exponential backoff and jitter
+ * Retries on: ECONNABORTED, ETIMEDOUT, 429, 5xx
+ * 
+ * @param {Function} fn - Async function to retry
+ * @param {number} maxAttempts - Maximum number of attempts (default: 2)
+ * @param {Object} context - Context for logging (asin, correlationId, etc.)
+ * @returns {Promise} Result of successful attempt
+ */
+async function retryWithBackoff(fn, maxAttempts = 2, context = {}) {
+  let lastError;
+  
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      lastError = error;
+      
+      // Check if error is retryable
+      const isTimeout = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+      const isRateLimited = error.response?.status === 429;
+      const isServerError = error.response?.status >= 500;
+      const isRetryable = isTimeout || isRateLimited || isServerError;
+      
+      // Log the error
+      logger.warn(
+        {
+          ...context,
+          attempt,
+          maxAttempts,
+          errorName: error.name,
+          errorCode: error.code,
+          status: error.response?.status,
+          isRetryable,
+        },
+        'rainforest:retry:attempt-failed'
+      );
+      
+      // If not retryable or last attempt, throw
+      if (!isRetryable || attempt === maxAttempts) {
+        throw error;
+      }
+      
+      // Calculate backoff: attempt * 300ms + jitter(0-200ms)
+      const backoffMs = attempt * 300 + Math.random() * 200;
+      
+      logger.debug(
+        { ...context, attempt, backoffMs },
+        'rainforest:retry:backing-off'
+      );
+      
+      await new Promise(resolve => setTimeout(resolve, backoffMs));
+    }
+  }
+  
+  throw lastError;
+}
 
 // One-time startup logging (always show when enabled)
 if (rainforestConfig.enabled && rainforestConfig.apiKey) {
@@ -752,10 +817,10 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
  * @param {Object} params - Detail parameters
  * @param {string} params.asin - Amazon product identifier (required)
  * @param {string} [params.amazonDomain] - Amazon domain (default from config)
- * @param {number} [params.timeout] - Request timeout in ms
+ * @param {number} [params.timeoutMs] - Request timeout in ms (uses unified config if not provided)
  * @returns {Promise<Object>} Product details with buybox_winner and offers
  */
-async function details({ asin, amazonDomain, timeout }) {
+async function details({ asin, amazonDomain, timeoutMs }) {
   const startTime = Date.now();
 
   // Validate required parameters
@@ -778,6 +843,9 @@ async function details({ asin, amazonDomain, timeout }) {
     });
   }
 
+  // Use provided timeout or fallback to unified config
+  const effectiveTimeout = timeoutMs || rainforestConfig.timeoutMs;
+
   try {
     // Build query parameters for Rainforest API product request
     const queryParams = new URLSearchParams();
@@ -797,26 +865,31 @@ async function details({ asin, amazonDomain, timeout }) {
         service: 'amazon-rainforest',
         asin,
         amazonDomain: amazonDomain || rainforestConfig.amazonDomain,
+        timeoutMs: effectiveTimeout,
       },
       'rainforest:product:start'
     );
 
-    // Make API request with optional timeout
-    const requestTimeout = timeout || rainforestConfig.timeoutMs;
-    const requestPromise = makeRainforestRequest(url);
-    
-    let response;
-    if (timeout) {
-      // Apply custom timeout
-      response = await Promise.race([
-        requestPromise,
-        new Promise((_, reject) => 
-          setTimeout(() => reject(new Error(`Product request timeout after ${timeout}ms`)), timeout)
-        )
-      ]);
-    } else {
-      response = await requestPromise;
-    }
+    // Wrap the API call with retry logic
+    const response = await retryWithBackoff(
+      async (attempt) => {
+        // Make API request with timeout
+        const requestPromise = makeRainforestRequest(url);
+        
+        // Apply timeout
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => {
+            const error = new Error(`Product request timeout after ${effectiveTimeout}ms`);
+            error.code = 'ETIMEDOUT';
+            reject(error);
+          }, effectiveTimeout)
+        );
+        
+        return await Promise.race([requestPromise, timeoutPromise]);
+      },
+      rainforestConfig.retries,
+      { service: 'amazon-rainforest', asin }
+    );
 
     const latency = Date.now() - startTime;
 
@@ -864,19 +937,26 @@ async function details({ asin, amazonDomain, timeout }) {
 
   } catch (error) {
     const latency = Date.now() - startTime;
+    
+    // Extract API timing if available
+    const apiTimeTaken = error.response?.data?.request_metadata?.total_time_taken;
 
     logger.warn(
       {
         service: 'amazon-rainforest',
         asin,
         error: error.message,
+        errorName: error.name,
+        errorCode: error.code,
+        status: error.response?.status,
         latencyMs: latency,
+        apiTimeTaken: apiTimeTaken || undefined,
       },
       'rainforest:product:error'
     );
 
     // Re-throw AppErrors as-is
-    if (error.code) {
+    if (error.code && error.statusCode) {
       throw error;
     }
 
@@ -889,6 +969,7 @@ async function details({ asin, amazonDomain, timeout }) {
         service: 'amazon-rainforest',
         asin,
         originalError: error.message,
+        errorCode: error.code,
       }
     );
   }

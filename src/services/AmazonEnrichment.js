@@ -222,14 +222,14 @@ async function enrichSingleItem(item, options = {}) {
 
     // Step 2: Fetch product data
     logger.debug(
-      { correlationId, asin },
+      { correlationId, asin, timeoutMs: timeout },
       'amazon-enrichment:fetching-product'
     );
 
     const productData = await AmazonService.details({
       asin,
       amazonDomain,
-      timeout
+      timeoutMs: timeout  // Pass as timeoutMs to match service signature
     });
 
     // Step 3: Extract condition with precedence (handles string or object)
@@ -276,21 +276,28 @@ async function enrichSingleItem(item, options = {}) {
 
     // Extract API timing if available from Rainforest response
     const apiTimeTaken = error.response?.data?.request_metadata?.total_time_taken;
+    
+    // Determine attempt count (if retry info available)
+    const attempt = error.attempt || 'unknown';
 
-    // Log warning but don't fail the entire response
+    // Log warning with structured fields (non-blocking failure)
     logger.warn(
       {
         correlationId,
         asin,
+        attempt,
         error: error.message,
+        errorName: error.name,
         errorCode: error.code,
+        status: error.response?.status,
         latencyMs: latency,
-        apiTimeTaken: apiTimeTaken || undefined
+        apiTimeTaken: apiTimeTaken || undefined,
+        timeoutMs: timeout
       },
       'amazon-enrichment:error'
     );
 
-    // Return item with error indicator
+    // Return item with error indicator (non-blocking)
     return {
       ...item,
       condition: item.condition || null,
