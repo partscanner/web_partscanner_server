@@ -9,6 +9,7 @@
 
 import pLimit from 'p-limit';
 import { normalizeCondition } from '../utils/price.js';
+import { canonicalFromRFCondition, rawStringFromRFCondition } from '../utils/condition.js';
 import { getCache } from '../utils/cache.js';
 import * as AmazonService from './AmazonService.rainforest.js';
 import { logger } from '../utils/logger.js';
@@ -51,6 +52,24 @@ function resolveAsin(item) {
 }
 
 /**
+ * Check if offer has usable condition data (string or object format)
+ * 
+ * @param {Object} offer - Product offer from Rainforest API
+ * @returns {boolean} True if offer has condition data
+ */
+function hasRFCondition(offer) {
+  if (!offer) return false;
+  
+  // Check multiple possible condition fields (Rainforest variations)
+  const c = offer.condition || 
+            offer.condition_raw || 
+            offer.conditionLabel || 
+            offer.new_offers_from?.raw;
+  
+  return !!c;
+}
+
+/**
  * Select best offer from product offers array
  * Priority: Prime first, then lowest price, then first
  * 
@@ -62,8 +81,8 @@ function selectBestOffer(offers) {
     return null;
   }
 
-  // Filter offers that have condition data
-  const validOffers = offers.filter(o => o && o.condition);
+  // Filter offers that have usable condition data (string OR object with flags)
+  const validOffers = offers.filter(hasRFCondition);
   
   if (validOffers.length === 0) {
     return null;
@@ -87,32 +106,43 @@ function selectBestOffer(offers) {
 /**
  * Extract raw condition from product data with precedence
  * Priority: buybox_winner > best offer > null
+ * Handles both string and object condition formats from Rainforest
  * 
  * @param {Object} productData - Rainforest product data
  * @returns {Object} { rawCondition, source }
  */
 function extractConditionFromProduct(productData) {
-  // Priority 1: Buybox winner
+  let rawCondition = null;
+  let source = 'none';
+
+  // Priority 1: Buybox winner (multiple possible fields)
   if (productData.buybox_winner?.condition) {
-    return {
-      rawCondition: productData.buybox_winner.condition,
-      source: 'buybox'
-    };
+    // May be string or object { is_new: true, raw: "New" }
+    rawCondition = productData.buybox_winner.condition;
+    source = 'buybox';
+  } else if (productData.buybox_winner?.new_offers_from?.raw) {
+    // Alternative buybox field (string like "New")
+    rawCondition = productData.buybox_winner.new_offers_from.raw;
+    source = 'buybox';
   }
 
   // Priority 2: Best offer from offers array
-  const bestOffer = selectBestOffer(productData.offers);
-  if (bestOffer) {
-    return {
-      rawCondition: bestOffer.condition,
-      source: 'offers'
-    };
+  if (!rawCondition && Array.isArray(productData.offers) && productData.offers.length > 0) {
+    const bestOffer = selectBestOffer(productData.offers);
+    if (bestOffer) {
+      // Try multiple possible condition fields
+      rawCondition = bestOffer.condition || 
+                     bestOffer.condition_raw || 
+                     bestOffer.conditionLabel || 
+                     bestOffer.new_offers_from?.raw || 
+                     null;
+      source = rawCondition ? 'offers' : 'none';
+    }
   }
 
-  // No condition found
   return {
-    rawCondition: null,
-    source: 'none'
+    rawCondition,
+    source
   };
 }
 
@@ -202,14 +232,15 @@ async function enrichSingleItem(item, options = {}) {
       timeout
     });
 
-    // Step 3: Extract condition with precedence
+    // Step 3: Extract condition with precedence (handles string or object)
     const { rawCondition, source } = extractConditionFromProduct(productData);
 
-    // Step 4: Normalize condition
-    const condition = normalizeCondition(rawCondition);
+    // Step 4: Normalize condition (handles both string and object formats)
+    const condition = canonicalFromRFCondition(rawCondition);
+    const conditionRaw = rawStringFromRFCondition(rawCondition);
 
     // Step 5: Cache result
-    await conditionCache.set(cacheKey, { condition, rawCondition, source }, {
+    await conditionCache.set(cacheKey, { condition, rawCondition: conditionRaw, source }, {
       ttl: cacheTTL
     });
 
@@ -220,7 +251,7 @@ async function enrichSingleItem(item, options = {}) {
         correlationId,
         asin,
         condition,
-        conditionRaw: rawCondition,
+        conditionRaw,
         conditionSource: source,
         cacheHit: false,
         latencyMs: latency
@@ -235,13 +266,16 @@ async function enrichSingleItem(item, options = {}) {
       metadata: {
         ...item.metadata,
         asin,
-        conditionRaw: rawCondition,
+        conditionRaw,
         conditionSource: source
       }
     };
 
   } catch (error) {
     const latency = Date.now() - startTime;
+
+    // Extract API timing if available from Rainforest response
+    const apiTimeTaken = error.response?.data?.request_metadata?.total_time_taken;
 
     // Log warning but don't fail the entire response
     logger.warn(
@@ -250,7 +284,8 @@ async function enrichSingleItem(item, options = {}) {
         asin,
         error: error.message,
         errorCode: error.code,
-        latencyMs: latency
+        latencyMs: latency,
+        apiTimeTaken: apiTimeTaken || undefined
       },
       'amazon-enrichment:error'
     );
@@ -368,6 +403,7 @@ export {
   enrichSingleItem,
   selectBestOffer,
   extractConditionFromProduct,
-  resolveAsin
+  resolveAsin,
+  hasRFCondition
 };
 

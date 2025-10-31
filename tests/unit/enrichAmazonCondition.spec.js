@@ -269,5 +269,38 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
       expect.objectContaining({ asin: 'B0ABCDEF12' })
     );
   });
+
+  it('should handle buybox_winner.condition as object { is_new: true }', async () => {
+    mockCacheInstance.get.mockResolvedValue(null);
+    mockDetails.mockResolvedValue({
+      buybox_winner: {
+        condition: { is_new: true, raw: 'New' }
+      },
+      offers: [],
+    });
+
+    const item = { asin: 'B0CX1ST6QF', id: 'B0CX1ST6QF', metadata: {} };
+    const result = await enrichSingleItem(item);
+
+    expect(result.condition).toBe('new');
+    expect(result.metadata.conditionRaw).toBe('New');
+    expect(result.metadata.conditionSource).toBe('buybox');
+  });
+
+  it('should handle offer condition as object { is_refurbished: true }', async () => {
+    mockCacheInstance.get.mockResolvedValue(null);
+    mockDetails.mockResolvedValue({
+      offers: [
+        { condition: { is_refurbished: true, raw: 'Refurbished' }, price: { value: 25 } },
+      ],
+    });
+
+    const item = { asin: 'B08N5WRWNW', id: 'test-1', metadata: {} };
+    const result = await enrichSingleItem(item);
+
+    expect(result.condition).toBe('refurbished');
+    expect(result.metadata.conditionRaw).toBe('Refurbished');
+    expect(result.metadata.conditionSource).toBe('offers');
+  });
 });
 

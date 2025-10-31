@@ -232,7 +232,7 @@ const config = {
     enabled: bool(process.env.AMAZON_CONDITION_ENRICHMENT, true),
     topN: Number(process.env.AMZ_ENRICH_TOP_N) || 6,
     concurrency: Number(process.env.AMZ_ENRICH_CONCURRENCY) || 4,
-    timeout: Number(process.env.AMZ_ENRICH_TIMEOUT_MS) || 2000,
+    timeout: Number(process.env.AMZ_ENRICH_TIMEOUT_MS) || 8000, // Increased from 2000ms to 8000ms for Rainforest API
     cacheTTL: Number(process.env.AMZ_ENRICH_TTL_MS) || 86400000, // 24 hours
   },
 
