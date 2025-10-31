@@ -78,9 +78,13 @@ export function normalizeAmazonProduct(rawItem, options = {}) {
       currency,
       priceILS,
       id: asin,
+      asin,  // NEW: Explicitly include ASIN for enrichment
       source: 'amazon',
       deliveryCountry: options.deliveryCountry || 'IL',
       condition: options.condition || null,
+      metadata: {
+        asin,  // NEW: Also store in metadata for redundancy
+      },
     };
   } catch (error) {
     logger.warn(

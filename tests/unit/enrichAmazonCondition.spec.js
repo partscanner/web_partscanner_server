@@ -27,9 +27,61 @@ const {
   selectBestOffer,
   extractConditionFromProduct,
   enrichSingleItem,
+  resolveAsin,
 } = await import('../../src/services/AmazonEnrichment.js');
 const AmazonService = await import('../../src/services/AmazonService.rainforest.js');
 const { getCache } = await import('../../src/utils/cache.js');
+
+describe('AmazonEnrichment - resolveAsin', () => {
+  it('should resolve from item.asin (priority 1)', () => {
+    const item = {
+      asin: 'B08N5WRWNW',
+      id: 'B07XYZ1234',
+      metadata: { asin: 'B06ABC5678' }
+    };
+    expect(resolveAsin(item)).toBe('B08N5WRWNW');
+  });
+
+  it('should resolve from metadata.asin when item.asin missing (priority 2)', () => {
+    const item = {
+      id: 'B07XYZ1234',
+      metadata: { asin: 'B06ABC5678' }
+    };
+    expect(resolveAsin(item)).toBe('B06ABC5678');
+  });
+
+  it('should resolve from id when it matches ASIN pattern (priority 3)', () => {
+    const item = {
+      id: 'B0ABCDEF12'
+    };
+    expect(resolveAsin(item)).toBe('B0ABCDEF12');
+  });
+
+  it('should return null when id does not match ASIN pattern', () => {
+    const item = {
+      id: 'invalid-id-123'
+    };
+    expect(resolveAsin(item)).toBeNull();
+  });
+
+  it('should return null when id is lowercase (ASIN must be uppercase)', () => {
+    const item = {
+      id: 'b08n5wrwnw'
+    };
+    expect(resolveAsin(item)).toBeNull();
+  });
+
+  it('should return null when id is wrong length', () => {
+    expect(resolveAsin({ id: 'B08N5WRW' })).toBeNull(); // Too short
+    expect(resolveAsin({ id: 'B08N5WRWNWA' })).toBeNull(); // Too long
+  });
+
+  it('should return null for null or undefined item', () => {
+    expect(resolveAsin(null)).toBeNull();
+    expect(resolveAsin(undefined)).toBeNull();
+    expect(resolveAsin({})).toBeNull();
+  });
+});
 
 describe('AmazonEnrichment - selectBestOffer', () => {
   it('should return null for empty offers array', () => {
@@ -190,6 +242,26 @@ describe('AmazonEnrichment - enrichSingleItem', () => {
     expect(result.condition).toBe('used'); // Normalized
     expect(result.metadata.conditionRaw).toBe('Used - Like New');
     expect(result.metadata.conditionSource).toBe('offers');
+  });
+
+  it('should resolve ASIN from id when asin field missing', async () => {
+    mockCache.get.mockResolvedValue(null);
+    AmazonService.details.mockResolvedValue({
+      buybox_winner: { condition: 'New' },
+      offers: [],
+    });
+
+    // Item with only id (ASIN pattern)
+    const item = { id: 'B0ABCDEF12', title: 'Test Product', metadata: {} };
+    const result = await enrichSingleItem(item);
+
+    expect(result.condition).toBe('new');
+    expect(result.metadata.conditionRaw).toBe('New');
+    expect(result.metadata.conditionSource).toBe('buybox');
+    // Verify details was called with the resolved ASIN
+    expect(AmazonService.details).toHaveBeenCalledWith(
+      expect.objectContaining({ asin: 'B0ABCDEF12' })
+    );
   });
 });
 

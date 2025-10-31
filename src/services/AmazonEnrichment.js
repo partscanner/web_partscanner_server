@@ -21,6 +21,36 @@ const conditionCache = getCache({
 });
 
 /**
+ * Resolve ASIN from multiple possible fields with fallback
+ * Tries: item.asin, metadata.asin, id (if matches ASIN regex)
+ * 
+ * @param {Object} item - Amazon search result item
+ * @returns {string|null} Resolved ASIN or null
+ */
+function resolveAsin(item) {
+  if (!item || typeof item !== 'object') {
+    return null;
+  }
+
+  // Priority 1: Explicit asin field
+  if (item.asin && typeof item.asin === 'string') {
+    return item.asin;
+  }
+
+  // Priority 2: metadata.asin field
+  if (item.metadata?.asin && typeof item.metadata.asin === 'string') {
+    return item.metadata.asin;
+  }
+
+  // Priority 3: id field if it matches ASIN pattern (10 uppercase alphanumeric)
+  if (item.id && typeof item.id === 'string' && /^[A-Z0-9]{10}$/.test(item.id)) {
+    return item.id;
+  }
+
+  return null;
+}
+
+/**
  * Select best offer from product offers array
  * Priority: Prime first, then lowest price, then first
  * 
@@ -105,13 +135,20 @@ async function enrichSingleItem(item, options = {}) {
     correlationId
   } = options;
 
-  const { asin } = item;
+  // Resolve ASIN robustly from multiple fields
+  const asin = resolveAsin(item);
 
   // Skip items without ASIN
   if (!asin) {
-    logger.debug(
-      { correlationId, itemId: item.id },
-      'amazon-enrichment:no-asin'
+    logger.warn(
+      { 
+        correlationId, 
+        itemId: item.id,
+        hasAsin: !!item.asin,
+        hasMetadataAsin: !!item.metadata?.asin,
+        idPattern: item.id ? /^[A-Z0-9]{10}$/.test(item.id) : false
+      },
+      'amazon-enrichment:missing-asin'
     );
     return {
       ...item,
@@ -275,8 +312,12 @@ async function enrichAmazonConditions(amazonItems, options = {}) {
       correlationId,
       totalItems: amazonItems.length,
       itemsToEnrich: itemsToEnrich.length,
-      concurrency,
-      topN
+      config: {
+        topN,
+        concurrency,
+        timeout,
+        cacheTTL: Math.floor(cacheTTL / 1000 / 60 / 60) + 'h',
+      }
     },
     'amazon-enrichment:start'
   );
@@ -326,6 +367,7 @@ export {
   enrichAmazonConditions,
   enrichSingleItem,
   selectBestOffer,
-  extractConditionFromProduct
+  extractConditionFromProduct,
+  resolveAsin
 };
 

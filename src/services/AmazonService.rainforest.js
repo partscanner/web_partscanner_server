@@ -284,6 +284,12 @@ async function normalizeRainforestItem(item) {
       normalizedProduct.shipsToIsrael = shippingInfo.shipsToIsrael;
       normalizedProduct.shippingStatus = shippingInfo.shippingStatus;
       normalizedProduct.deliveryPhrase = shippingInfo.deliveryPhrase;
+      
+      // Merge shipping metadata with existing metadata (ASIN, etc.)
+      normalizedProduct.metadata = {
+        ...normalizedProduct.metadata,
+        shipsToIsrael: shippingInfo.shipsToIsrael,
+      };
     }
 
     return normalizedProduct;
