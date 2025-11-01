@@ -23,6 +23,7 @@ import { convertCurrency } from './currency.js';
  * @property {string} id - Product ID or ASIN
  * @property {string} source - Marketplace source (amazon, ebay, etc.)
  * @property {string} deliveryCountry - Delivery country code
+ * @property {string|null} condition - Product condition (new, used, refurbished, open-box, for-parts, or null)
  * @property {Object} [metadata] - Additional marketplace-specific data
  */
 
@@ -77,8 +78,13 @@ export function normalizeAmazonProduct(rawItem, options = {}) {
       currency,
       priceILS,
       id: asin,
+      asin,  // NEW: Explicitly include ASIN for enrichment
       source: 'amazon',
       deliveryCountry: options.deliveryCountry || 'IL',
+      condition: options.condition || null,
+      metadata: {
+        asin,  // NEW: Also store in metadata for redundancy
+      },
     };
   } catch (error) {
     logger.warn(
@@ -143,8 +149,9 @@ export function normalizeEbayProduct(rawItem, options = {}) {
       id: itemId,
       source: 'ebay',
       deliveryCountry: options.deliveryCountry || 'IL',
+      condition: rawItem.condition || null,
       metadata: {
-        condition: rawItem.condition,
+        condition: rawItem.condition, // DEPRECATED: Use top-level condition instead
         seller: rawItem.seller?.username,
         shippingIncluded: rawItem.shippingOptions?.length > 0,
       },
@@ -211,6 +218,7 @@ export function normalizeGenericProduct(rawItem, source, options = {}) {
       id,
       source,
       deliveryCountry: options.deliveryCountry || 'IL',
+      condition: rawItem.condition || null,
     };
   } catch (error) {
     logger.warn(

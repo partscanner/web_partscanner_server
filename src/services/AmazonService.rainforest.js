@@ -32,6 +32,14 @@ import { normalizeAmazonProduct } from '../utils/normalizeProduct.js';
 import { createTelemetry } from '../utils/telemetry.js';
 import { convertCurrency } from '../utils/currency.js';
 import { replaceMonetaryAmountWithILS } from '../utils/deliveryTextPrice.js';
+import { normalizeCondition } from '../utils/price.js';
+
+// Unified timeout configuration: prioritize specific RAINFOREST_TIMEOUT_MS,
+// fallback to AMZ_ENRICH_TIMEOUT_MS (for enrichment), then default
+const unifiedTimeoutMs = 
+  Number(process.env.RAINFOREST_TIMEOUT_MS) || 
+  Number(process.env.AMZ_ENRICH_TIMEOUT_MS) || 
+  10000; // 10 seconds default (handles slow product detail calls ~5-6s)
 
 // Rainforest API configuration from environment
 const rainforestConfig = {
@@ -44,8 +52,8 @@ const rainforestConfig = {
   language: process.env.AMAZON_LANGUAGE || 'en_US',
   deliveryCountry: process.env.AMAZON_DELIVERY_COUNTRY || 'IL',
   currency: process.env.CURRENCY || 'ILS',
-  timeoutMs: Number(process.env.AMAZON_TIMEOUT_MS) || 20000,  // Increased to 20s for API calls
-  retries: Number(process.env.AMAZON_RETRIES) || 2,
+  timeoutMs: unifiedTimeoutMs,
+  retries: Number(process.env.RAINFOREST_RETRIES) || 2,
   // Phase 6B: Shipping filter
   filterShipIsrael: process.env.FILTER_SHIP_ISRAEL === 'true',
   // Diagnostic: Full raw product inspection (temporary)
@@ -59,6 +67,64 @@ const rainforestConfig = {
 
 // Phase 6C: Detect API type (direct Rainforest API vs RapidAPI proxy)
 const isDirectAPI = !rainforestConfig.host.includes('rapidapi.com');
+
+/**
+ * Retry helper with exponential backoff and jitter
+ * Retries on: ECONNABORTED, ETIMEDOUT, 429, 5xx
+ * 
+ * @param {Function} fn - Async function to retry
+ * @param {number} maxAttempts - Maximum number of attempts (default: 2)
+ * @param {Object} context - Context for logging (asin, correlationId, etc.)
+ * @returns {Promise} Result of successful attempt
+ */
+async function retryWithBackoff(fn, maxAttempts = 2, context = {}) {
+  let lastError;
+  
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      lastError = error;
+      
+      // Check if error is retryable
+      const isTimeout = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+      const isRateLimited = error.response?.status === 429;
+      const isServerError = error.response?.status >= 500;
+      const isRetryable = isTimeout || isRateLimited || isServerError;
+      
+      // Log the error
+      logger.warn(
+        {
+          ...context,
+          attempt,
+          maxAttempts,
+          errorName: error.name,
+          errorCode: error.code,
+          status: error.response?.status,
+          isRetryable,
+        },
+        'rainforest:retry:attempt-failed'
+      );
+      
+      // If not retryable or last attempt, throw
+      if (!isRetryable || attempt === maxAttempts) {
+        throw error;
+      }
+      
+      // Calculate backoff: attempt * 300ms + jitter(0-200ms)
+      const backoffMs = attempt * 300 + Math.random() * 200;
+      
+      logger.debug(
+        { ...context, attempt, backoffMs },
+        'rainforest:retry:backing-off'
+      );
+      
+      await new Promise(resolve => setTimeout(resolve, backoffMs));
+    }
+  }
+  
+  throw lastError;
+}
 
 // One-time startup logging (always show when enabled)
 if (rainforestConfig.enabled && rainforestConfig.apiKey) {
@@ -263,10 +329,19 @@ async function normalizeRainforestItem(item) {
     // Phase 7: Now async for Hebrew translation and ILS conversion
     const shippingInfo = await detectIsraelShipping(item);
 
+    // Extract condition from various possible API locations
+    const rawCondition = 
+      item.condition || 
+      item.buybox_winner?.condition || 
+      item.offers?.[0]?.condition || 
+      null;
+    const condition = normalizeCondition(rawCondition);
+
     // Use normalizeProduct utility for standardization
     const normalizedProduct = normalizeAmazonProduct(item, {
       titleHebrew,
       deliveryCountry: rainforestConfig.deliveryCountry,
+      condition,
     });
 
     // Add shipping detection fields (Phase 6B)
@@ -274,6 +349,12 @@ async function normalizeRainforestItem(item) {
       normalizedProduct.shipsToIsrael = shippingInfo.shipsToIsrael;
       normalizedProduct.shippingStatus = shippingInfo.shippingStatus;
       normalizedProduct.deliveryPhrase = shippingInfo.deliveryPhrase;
+      
+      // Merge shipping metadata with existing metadata (ASIN, etc.)
+      normalizedProduct.metadata = {
+        ...normalizedProduct.metadata,
+        shipsToIsrael: shippingInfo.shipsToIsrael,
+      };
     }
 
     return normalizedProduct;
@@ -735,32 +816,163 @@ async function search({ cleanSearch, country = 'US', page = 1, correlationId }) 
  * Get Amazon product details via Rainforest API
  * @param {Object} params - Detail parameters
  * @param {string} params.asin - Amazon product identifier (required)
- * @param {string} [params.country='US'] - Country code
- * @returns {Promise<{status: number, raw: Object, item: Object, telemetry: Object}>}
+ * @param {string} [params.amazonDomain] - Amazon domain (default from config)
+ * @param {number} [params.timeoutMs] - Request timeout in ms (uses unified config if not provided)
+ * @returns {Promise<Object>} Product details with buybox_winner and offers
  */
-async function details({ asin, country = 'US' }) {
-  logger.info(
-    {
-      service: 'amazon-rainforest',
-      asin,
-      country,
-    },
-    'rainforest:details:not-implemented'
-  );
+async function details({ asin, amazonDomain, timeoutMs }) {
+  const startTime = Date.now();
 
-  // Phase 3: Details endpoint not yet implemented
-  // Will be added if needed based on usage patterns
-  throw new AppError(
-    'SERVICE_UNAVAILABLE',
-    503,
-    'Rainforest API details endpoint not yet implemented',
-    {
+  // Validate required parameters
+  if (!asin || typeof asin !== 'string') {
+    throw new AppError('VALIDATION_ERROR', 400, 'ASIN is required and must be a string');
+  }
+
+  // Check if service is enabled
+  if (!rainforestConfig.enabled) {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Amazon Rainforest API is disabled', {
       service: 'amazon-rainforest',
-      endpoint: 'details',
-      reason: 'not_implemented',
-      hint: 'Details endpoint will be implemented if frontend requires it',
+      reason: 'MARKET_AMAZON_ENABLED=false or missing API key',
+    });
+  }
+
+  if (!rainforestConfig.apiKey) {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Rainforest API key not configured', {
+      service: 'amazon-rainforest',
+      reason: 'RAINFOREST_API_KEY environment variable not set',
+    });
+  }
+
+  // Use provided timeout or fallback to unified config
+  const effectiveTimeout = timeoutMs || rainforestConfig.timeoutMs;
+
+  try {
+    // Build query parameters for Rainforest API product request
+    const queryParams = new URLSearchParams();
+    queryParams.set('type', 'product');  // Required: request type
+    queryParams.set('asin', asin);  // Required: ASIN
+    queryParams.set('amazon_domain', amazonDomain || rainforestConfig.amazonDomain);
+
+    // Optional: customer location for localized results
+    if (rainforestConfig.customerLocation) {
+      queryParams.set('customer_location', rainforestConfig.customerLocation);
     }
-  );
+
+    const url = `/request?${queryParams.toString()}`;
+
+    logger.debug(
+      {
+        service: 'amazon-rainforest',
+        asin,
+        amazonDomain: amazonDomain || rainforestConfig.amazonDomain,
+        timeoutMs: effectiveTimeout,
+      },
+      'rainforest:product:start'
+    );
+
+    // Wrap the API call with retry logic
+    const response = await retryWithBackoff(
+      async (attempt) => {
+        // Make API request with timeout
+        const requestPromise = makeRainforestRequest(url);
+        
+        // Apply timeout
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => {
+            const error = new Error(`Product request timeout after ${effectiveTimeout}ms`);
+            error.code = 'ETIMEDOUT';
+            reject(error);
+          }, effectiveTimeout)
+        );
+        
+        return await Promise.race([requestPromise, timeoutPromise]);
+      },
+      rainforestConfig.retries,
+      { service: 'amazon-rainforest', asin }
+    );
+
+    const latency = Date.now() - startTime;
+
+    if (response.status >= 400) {
+      throw new AppError(
+        'UPSTREAM_ERROR',
+        response.status >= 500 ? 502 : 400,
+        `Rainforest API product request failed: ${response.status}`,
+        {
+          service: 'amazon-rainforest',
+          asin,
+          status: response.status,
+          latencyMs: latency,
+        }
+      );
+    }
+
+    const productData = response.data?.product;
+    if (!productData) {
+      throw new AppError(
+        'UPSTREAM_ERROR',
+        502,
+        'Rainforest API returned invalid product structure',
+        {
+          service: 'amazon-rainforest',
+          asin,
+          hasData: !!response.data,
+          hasProduct: false,
+        }
+      );
+    }
+
+    logger.info(
+      {
+        service: 'amazon-rainforest',
+        asin,
+        hasBuybox: !!productData.buybox_winner,
+        offersCount: productData.offers?.length || 0,
+        latencyMs: latency,
+      },
+      'rainforest:product:success'
+    );
+
+    return productData;
+
+  } catch (error) {
+    const latency = Date.now() - startTime;
+    
+    // Extract API timing if available
+    const apiTimeTaken = error.response?.data?.request_metadata?.total_time_taken;
+
+    logger.warn(
+      {
+        service: 'amazon-rainforest',
+        asin,
+        error: error.message,
+        errorName: error.name,
+        errorCode: error.code,
+        status: error.response?.status,
+        latencyMs: latency,
+        apiTimeTaken: apiTimeTaken || undefined,
+      },
+      'rainforest:product:error'
+    );
+
+    // Re-throw AppErrors as-is
+    if (error.code && error.statusCode) {
+      throw error;
+    }
+
+    // Wrap other errors
+    throw new AppError(
+      'UPSTREAM_ERROR',
+      502,
+      `Rainforest product request failed: ${error.message}`,
+      {
+        service: 'amazon-rainforest',
+        asin,
+        originalError: error.message,
+        errorCode: error.code,
+      }
+    );
+  }
 }
 
 /**
