@@ -35,14 +35,17 @@
     "guard:openai-scan": "node scripts/guard-openai-scan.cjs",
     "guard:layers": "node scripts/guard-layers.cjs",
     "guard:all": "npm run guard:openai-scan && npm run guard:layers",
-    "precommit": "npm run lint && npm run guard:all"
+    "precommit": "npm run lint && npm run guard:all",
+    "test:firebase-admin": "node scripts/admin-firebase-test.js"
   },
   "dependencies": {
     "@google-cloud/translate": "^9.2.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "firebase-admin": "^13.6.0",
     "helmet": "^7.1.0",
+    "mongodb": "^7.0.0",
     "morgan": "^1.10.0",
     "node-fetch": "^2.6.9",
     "p-limit": "^7.2.0",

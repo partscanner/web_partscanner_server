@@ -25,6 +25,7 @@ import { translateFromDict } from '../utils/partsDictionary.js';
 import { aggregateMarketplaces } from '../managers/MarketplacesManager.js';
 import { config } from '../config/env.js';
 import { AppError } from '../errors/AppError.js';
+import { logMarketplaceSearchMongo } from '../services/MongoMarketplaceLogService.js';
 
 /**
  * Convert environment variable to boolean
@@ -35,6 +36,59 @@ import { AppError } from '../errors/AppError.js';
 function toBool(envValue, defaultValue = true) {
   if (envValue === undefined) return defaultValue;
   return String(envValue).toLowerCase() !== 'false';
+}
+
+/**
+ * Build provider-agnostic providers map for Firebase logging
+ * @param {Object} results - Results object keyed by provider
+ * @param {Object} errors - Errors object keyed by provider
+ * @returns {Object} Providers map with enabled/itemCount/error status
+ * @private
+ */
+function buildProvidersMap(results, errors) {
+  const providers = {};
+  
+  // All known providers (static list for now)
+  const allProviders = ['amazon', 'ebay', 'madeinchina', 'temu', 'aliexpress'];
+  
+  for (const providerId of allProviders) {
+    const items = results[providerId] || [];
+    const error = errors[providerId];
+    
+    providers[providerId] = {
+      enabled: error !== 'disabled',
+      itemCount: items.length,
+      errorCode: error && error !== 'disabled' ? 'PROVIDER_ERROR' : null,
+      errorMessage: error && error !== 'disabled' ? error : null,
+      latencyMs: null,  // Not currently tracked per-provider in aggregation result
+    };
+  }
+  
+  return providers;
+}
+
+/**
+ * Flatten results object into array for Firebase logging
+ * @param {Object} results - Results object keyed by provider
+ * @returns {Array} Flat array of all items with providerId field
+ * @private
+ */
+function flattenResultsArray(results) {
+  const flatResults = [];
+  
+  for (const [providerId, items] of Object.entries(results)) {
+    if (!Array.isArray(items)) continue;
+    
+    for (const item of items) {
+      // Add source field as providerId if not already present
+      flatResults.push({
+        ...item,
+        source: providerId,  // Ensure source field is set
+      });
+    }
+  }
+  
+  return flatResults;
 }
 
 /**
@@ -479,6 +533,35 @@ async function search(req, res, next) {
       },
       'marketplaces-controller:search:success'
     );
+
+    // MongoDB logging: Log all search results to MongoDB (fire-and-forget)
+    // This runs asynchronously and never blocks the response
+    logMarketplaceSearchMongo({
+      request: {
+        maker: maker || null,
+        model: model || null,
+        year: year || null,
+        subModel: subModel || null,
+        engine: finalEngine || null,
+        userQuery: userQuery || '',
+        language: languageDetected,
+        cleanSearch: cleanSearch,
+      },
+      providers: buildProvidersMap(aggregationResult.results, aggregationResult.errors),
+      results: flattenResultsArray(aggregationResult.results),
+      meta: {
+        userLanguage: languageDetected,
+        frontendVersion: req.headers['x-frontend-version'] || null,
+        ipHash: null,  // TODO: Implement IP hashing if needed
+      },
+      durationMs: totalLatency,
+      status: aggregationResult.telemetry.providersSucceeded > 0 
+        ? (aggregationResult.telemetry.providersFailed > 0 ? 'partial' : 'success')
+        : 'error',
+    }).catch(err => {
+      // Catch any unexpected errors from logging (should never happen due to internal try/catch)
+      logger.warn({ error: err.message }, 'mongo-log:unexpected-error');
+    });
 
     res.status(200).json(response);
   } catch (error) {

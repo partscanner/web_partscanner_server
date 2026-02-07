@@ -236,6 +236,30 @@ const config = {
     cacheTTL: Number(process.env.AMZ_ENRICH_TTL_MS) || 86400000, // 24 hours
   },
 
+  // Firebase configuration (optional)
+  firebase: {
+    projectId: optional(process.env.FIREBASE_PROJECT_ID, ''),
+    clientEmail: optional(process.env.FIREBASE_CLIENT_EMAIL, ''),
+    privateKey: optional(process.env.FIREBASE_PRIVATE_KEY, ''),
+    enabled: Boolean(
+      process.env.FIREBASE_PROJECT_ID &&
+      process.env.FIREBASE_CLIENT_EMAIL &&
+      process.env.FIREBASE_PRIVATE_KEY
+    ),
+  },
+
+  // MongoDB configuration
+  mongo: {
+    uri: optional(process.env.MONGODB_URI, ''),
+    dbName: optional(process.env.MONGODB_DB_NAME, 'partscanner_logs'),
+    enabled: Boolean(process.env.MONGODB_URI),
+  },
+
+  // Logging configuration
+  logs: {
+    enabled: process.env.LOGS_ENABLED === 'true',
+  },
+
   // CORS configuration
   cors: {
     allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:5173')
@@ -310,6 +334,33 @@ if (!config.aliexpress.apiKey) {
 if (!config.madeInChina.apiKey) {
   config.madeInChina.enabled = false;
   console.warn('MARKET_MADE_IN_CHINA_API_KEY not set - Made-in-China service disabled');
+}
+
+// MongoDB configuration logging
+console.log('[CONFIG] MongoDB Configuration:');
+if (config.mongo.enabled) {
+  console.log(`  MONGODB_URI: ${config.mongo.uri ? 'SET (***' + config.mongo.uri.substring(config.mongo.uri.lastIndexOf('/') + 1, Math.min(config.mongo.uri.lastIndexOf('/') + 10, config.mongo.uri.length)) + '...)' : 'NOT SET'}`);
+  console.log(`  MONGODB_DB_NAME: ${config.mongo.dbName}`);
+  console.log(`  LOGS_ENABLED: ${config.logs.enabled}`);
+  
+  if (config.logs.enabled) {
+    console.log(`[CONFIG] ✅ MongoDB search logging ENABLED`);
+  } else {
+    console.log(`[CONFIG] ⚠️  MongoDB configured but LOGS_ENABLED=false, search logging DISABLED`);
+  }
+} else {
+  console.log(`[CONFIG] ⚠️  MongoDB NOT configured, search logging DISABLED`);
+}
+
+// Firebase configuration logging (DEPRECATED - replaced by MongoDB)
+console.log('[CONFIG] Firebase Configuration (DEPRECATED):');
+if (config.firebase.enabled) {
+  console.log(`  FIREBASE_PROJECT_ID: ${config.firebase.projectId}`);
+  console.log(`  FIREBASE_CLIENT_EMAIL: ${config.firebase.clientEmail}`);
+  console.log(`  FIREBASE_PRIVATE_KEY: ${config.firebase.privateKey ? 'SET (***' + config.firebase.privateKey.substring(0, 20) + '...)' : 'NOT SET'}`);
+  console.log(`[CONFIG] ⚠️  Firebase is deprecated, use MongoDB for logging`);
+} else {
+  console.log(`[CONFIG] ℹ️  Firebase NOT configured (MongoDB is the current logging backend)`);
 }
 
 // Validate host/baseURL consistency for RapidAPI providers only
